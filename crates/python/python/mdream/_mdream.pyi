@@ -16,17 +16,25 @@ def convert(html: str, options: Optional[dict[str, Any]] = ...) -> MdreamResult:
 
 
 class ExtractedElement:
-    selector: str
-    tag_name: str
-    text_content: str
-    attributes: dict[str, str]
+    @property
+    def selector(self) -> str: ...
+    @property
+    def tag_name(self) -> str: ...
+    @property
+    def text_content(self) -> str: ...
+    @property
+    def attributes(self) -> dict[str, str]: ...
 
 
 class MdreamResult:
-    markdown: str
-    extracted: Optional[list[ExtractedElement]]
-    frontmatter: Optional[dict[str, str]]
-    truncated: bool
+    @property
+    def markdown(self) -> str: ...
+    @property
+    def extracted(self) -> Optional[list[ExtractedElement]]: ...
+    @property
+    def frontmatter(self) -> Optional[dict[str, str]]: ...
+    @property
+    def truncated(self) -> bool: ...
 
 
 class MarkdownStream:
