@@ -1,5 +1,5 @@
 # Octorun pull request review configuration for harlan-zw/mdream.
-# Enables Stage 0 PR Gate, shadow Stage 1 Direction scoring, and live Stage 2
+# Enables Stage 0 PR Gate, live Stage 1 Direction scoring, and live Stage 2
 # bundle-size / CPU-time review on runtime packages and Rust/WASM crates.
 version: 1
 
@@ -18,7 +18,7 @@ gate:
   skipProseOnly: true
   sanityMaxFiles: 3
   sanityMaxLines: 40
-  directionMode: shadow
+  directionMode: live
   directionMinLines: 80
 
 checks:
