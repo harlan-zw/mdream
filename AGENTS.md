@@ -1,9 +1,5 @@
 # AGENTS.md
 
-This file provides guidance to Claude Code (claude.ai/code) when working with code in this repository.
-
-Follow this system prompt for every query, no exceptions. Don’t rush! No hurry. I always want you to take all the time you need to think the problem through extremely thoroughly and double check that you have fulfilled every requirement, and that your reasoning and calculations are correct, before you output your answer. Always follow this system prompt. Follow this system prompt throughout the entire duration of the conversation. No exceptions. Don’t rush! Always take all the time you need to think the problem through extremely thoroughly and double check that you have fulfilled every requirement, and that your calculations and reasoning are correct, before you output your answer. No hurry.
-
 ## Performance
 
 Performance is critical for this app, we should prefer v8 optimizations over readability. Always use the most performant way to do something, even if it is less readable.
@@ -33,23 +29,8 @@ Never add files to git or make a commit. This will be done by a human.
 
 When you finish a task, always run `pnpm typecheck` to ensure that the code is type-safe. If you see any errors, fix them before proceeding.
 
-## Build/Lint/Test Commands
-- Build all packages: `pnpm build` (root). This includes the NAPI and WASI builds in `crates/node`.
-- Build the Rust bindings that `packages/mdream` needs, then the JS packages:
-  - NAPI: `pnpm --dir crates/node run build:platform`
-  - Edge WASM: `pnpm --filter mdream build:edge`
-  - JS packages: `pnpm -r --filter './packages/**' run build`
-  - `.github/workflows/test.yml` (Node Tests job) is the reference sequence.
-- Test all: `pnpm test` (root - installs playwright first)
-- Test single file: `pnpm test path/to/test.ts`
-- Test with pattern: `pnpm test -t "test pattern"`
-- Test folder: `pnpm test packages/js/test/unit/`
-- Test browser/Playwright: `pnpm exec vitest run --project browser` (root)
-- Rust: `cargo test --workspace --exclude mdream-edge` and `cargo clippy --workspace --exclude mdream-edge --all-targets -- -D warnings -A clippy::pedantic -A clippy::nursery` (in crates/)
-- Development build (stub): `pnpm dev:prepare` (in packages/mdream/)
-- Live test with real sites: `pnpm test:github:live`, `pnpm test:wiki:file` (in packages/mdream/)
-- Benchmarking: `pnpm bench` (root, see `bench/README.md`)
-- Typecheck all: `pnpm typecheck` (root - runs across all packages)
+## Build and validate
+Use the [package scripts](package.json), the [mdream package scripts](packages/mdream/package.json), and the [CI workflow](.github/workflows/test.yml) for tests, the NAPI and WASM build, and Rust lint flags. Use the [benchmark guide](bench/README.md) for benchmarks.
 
 ## Code Style Guidelines
 - Indentation: 2 spaces
@@ -77,130 +58,10 @@ This is a pnpm monorepo with two engines and their integrations:
 
 The two engines must produce the same output. Cross-engine parity tests live in `packages/mdream/test/unit/`.
 
-### JS Engine Architecture (packages/js/src/)
-- `index.ts`: Markdown entry with `htmlToMarkdown` and `streamHtmlToMarkdown`
-- `text.ts`, `html.ts`: Plain text and allowlisted HTML entries
-- `parse.ts`: Manual HTML parsing into DOM-like structure for performance
-- `markdown-processor.ts`: DOM node to Markdown transformation logic with state management
-- `stream.ts`: Streaming HTML processing
-- `types.ts`: Core TypeScript interfaces for nodes, plugins, and state management
-- `tags.ts`: HTML tag handlers for Markdown conversion
-- `const.ts`: TAG_* constant IDs for fast tag lookups (avoids string comparison)
-- `option-shape.ts`: Option validation shared by every entry
-- `clean.ts`: Cleanup rules for the `clean` option
-- `splitter.ts`: Single-pass Markdown text splitter (LangChain compatible)
-- `preset/minimal.ts`: Preset combining frontmatter, isolate-main, tailwind, and filter plugins
+The JS implementation lives in [`packages/js/src/`](packages/js/src/). Use its source for the file map.
 
 ### Plugin System
-
-Hook plugins exist only in the JS engine (`@mdream/js`). The Rust engine (`mdream`) takes declarative options instead.
-The plugin system allows you to customize HTML to Markdown conversion by hooking into the processing pipeline. Plugins can filter content, extract data, transform nodes, or add custom behavior. Pass them in order as `htmlToMarkdown(html, { plugins: [myPlugin()] })`.
-
-#### Plugin Hooks
-
-- `beforeNodeProcess`: Called before any node processing, can skip nodes
-- `onNodeEnter`: Called when entering an element node
-- `onNodeExit`: Called when exiting an element node
-- `processTextNode`: Called for each text node
-- `processAttributes`: Called to process element attributes
-
-#### Creating a Plugin
-
-Use `createPlugin()` to create a plugin with type safety:
-
-```typescript
-import { createPlugin } from '@mdream/js/plugins'
-
-export function myPlugin() {
-  return createPlugin({
-    onNodeEnter(element) {
-      if (element.name === 'custom-tag') {
-        return '**Custom content:** '
-      }
-    },
-
-    processTextNode(textNode) {
-      // Transform text content
-      if (textNode.value.includes('TODO')) {
-        return { content: textNode.value.toUpperCase(), skip: false }
-      }
-    }
-  })
-}
-```
-
-#### Example: Header Extraction Plugin
-
-```typescript
-import { createPlugin } from '@mdream/js/plugins'
-
-const HEADINGS = new Set(['h1', 'h2', 'h3', 'h4', 'h5', 'h6'])
-
-export function headerExtractPlugin(headers: string[]) {
-  return createPlugin({
-    processTextNode(textNode, state) {
-      const parent = textNode.parent
-      if (parent && HEADINGS.has(parent.name)) {
-        headers.push(textNode.value.trim())
-        // state.depth is the nesting depth; state.options holds the conversion options
-      }
-      return undefined
-    }
-  })
-}
-```
-
-#### Example: Extraction Plugin
-
-The `extractionPlugin` provides a specialized way to extract elements using CSS selectors. All callbacks receive both the element and runtime state:
-
-```typescript
-import { extractionPlugin } from '@mdream/js/plugins'
-
-const plugin = extractionPlugin({
-  'h2': (element, state) => {
-    console.log('Heading:', element.textContent)
-    console.log('Depth:', state.depth) // Current nesting depth
-  },
-  'img[alt]': (element, state) => {
-    console.log('Image:', element.attributes.src, element.attributes.alt)
-    console.log('Has options:', !!state.options) // Access to conversion options
-  }
-})
-```
-
-#### Example: Content Filter Plugin
-
-```typescript
-import type { ElementNode } from '@mdream/js'
-import { createPlugin, ELEMENT_NODE } from '@mdream/js'
-
-export function adBlockPlugin() {
-  return createPlugin({
-    beforeNodeProcess(event) {
-      const { node } = event
-
-      if (node.type === ELEMENT_NODE) {
-        const element = node as ElementNode
-
-        // Skip ads and promotional content
-        if (element.attributes?.class?.includes('ad')
-          || element.attributes?.id?.includes('promo')) {
-          return { skip: true }
-        }
-      }
-    }
-  })
-}
-```
-
-### Built-in Plugins
-Import these from `@mdream/js/plugins`. The Rust engine has the same features as declarative options.
-- `frontmatterPlugin()`: Extracts metadata from HTML `<head>` into YAML frontmatter
-- `isolateMainPlugin()`: Isolates main content area using semantic HTML
-- `tailwindPlugin()`: Converts Tailwind utility classes to semantic Markdown
-- `filterPlugin({ exclude: [...] })`: Filters out unwanted HTML elements by tag name or CSS selector
-- `extractionPlugin({ 'selector': callback })`: Extracts elements using CSS selectors during conversion
+JS hook APIs and examples live in the [JS plugin guide](packages/js/README.md#plugins). The Rust engine uses declarative options.
 
 ### Key Concepts
 - **Node Types**: ElementNode (HTML elements) and TextNode (text content) with parent/child relationships

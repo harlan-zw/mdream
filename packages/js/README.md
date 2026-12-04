@@ -950,6 +950,27 @@ const md = htmlToMarkdown(html, {
 console.log('Found images:', images)
 ```
 
+### Collect Headings While Converting
+
+```typescript
+import { createPlugin } from '@mdream/js/plugins'
+
+const HEADINGS = new Set(['h1', 'h2', 'h3', 'h4', 'h5', 'h6'])
+
+export function headerExtractPlugin(headers: string[]) {
+  return createPlugin({
+    processTextNode(textNode, state) {
+      const parent = textNode.parent
+      if (parent && HEADINGS.has(parent.name)) {
+        headers.push(textNode.value.trim())
+        // state.depth is the nesting depth; state.options holds the conversion options
+      }
+      return undefined
+    }
+  })
+}
+```
+
 ### Frontmatter with Callback
 
 Receive structured frontmatter data for further processing:
