@@ -37,3 +37,4 @@ jobs:
       routine: ${{ inputs.routine || 'ci-review' }}
       priority: -10
       allowed-outputs: propose_patch,upsert_issue,comment
+    secrets: inherit
