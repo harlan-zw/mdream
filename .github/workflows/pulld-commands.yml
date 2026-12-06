@@ -1,15 +1,16 @@
+# Opt-in label-triggered fork-safe pull request review (pulld:review).
+# Runs with zero checkout (trust-tier: untrusted, outputs clamped to post_review,comment).
+# Comment commands and review thread replies are handled by pulld.yml with zero overlap.
+# Reads PULLD_RELAY_URL from organization or repository variables automatically.
+
 name: Pulld Commands
 
 on:
-  issue_comment:
-    types: [created]
-  pull_request_review_comment:
-    types: [created]
   pull_request_target:
     types: [labeled]
 
 concurrency:
-  group: pulld-commands-${{ github.event.pull_request.number || github.event.issue.number }}
+  group: pulld-commands-${{ github.event.pull_request.number }}
   cancel-in-progress: false
 
 permissions:
@@ -20,10 +21,5 @@ permissions:
 
 jobs:
   command:
-    if: >-
-      (github.event_name == 'issue_comment' && github.event.issue.pull_request != null && github.event.issue.state == 'open' && github.event.sender.type == 'User' && contains(fromJSON('["OWNER","MEMBER","COLLABORATOR"]'), github.event.comment.author_association)) ||
-      (github.event_name == 'pull_request_review_comment' && github.event.pull_request.state == 'open' && github.event.pull_request.head.repo.full_name == github.repository && github.event.comment.in_reply_to_id != null && github.event.sender.type == 'User' && contains(fromJSON('["OWNER","MEMBER","COLLABORATOR"]'), github.event.comment.author_association)) ||
-      (github.event_name == 'pull_request_target' && github.event.pull_request.state == 'open' && github.event.label.name == 'pulld:review' && github.event.sender.type == 'User')
+    if: github.event_name == 'pull_request_target' && github.event.pull_request.state == 'open' && github.event.label.name == 'pulld:review' && github.event.sender.type == 'User'
     uses: harlan-zw/pulld/.github/workflows/run-fork-review.yml@v0
-    with:
-      relay-url: https://pulld-relay.harlanzw.workers.dev
