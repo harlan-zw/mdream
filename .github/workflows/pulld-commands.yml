@@ -1,4 +1,4 @@
-name: Octorun Commands
+name: Pulld Commands
 
 on:
   issue_comment:
@@ -9,7 +9,7 @@ on:
     types: [labeled]
 
 concurrency:
-  group: octorun-commands-${{ github.event.pull_request.number || github.event.issue.number }}
+  group: pulld-commands-${{ github.event.pull_request.number || github.event.issue.number }}
   cancel-in-progress: false
   queue: max
 
@@ -21,6 +21,6 @@ permissions:
 
 jobs:
   command:
-    uses: harlan-zw/octorun/.github/workflows/reusable-commands.yml@2e68227529d7df717306f092e83590593288ac1b
+    uses: harlan-zw/pulld/.github/workflows/reusable-commands.yml@4e5232fe504974f691766f6c472c7c54116083d6
     with:
-      relay-url: ${{ vars.OCTORUN_RELAY_URL }}
+      relay-url: ${{ vars.PULLD_RELAY_URL }}
