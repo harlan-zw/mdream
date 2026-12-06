@@ -1,4 +1,7 @@
-name: Pulld Scheduled Routine
+# Automated maintenance workflow for harlan-zw/mdream.
+# Reads PULLD_RELAY_URL from organization or repository variables automatically.
+
+name: Pulld Automations
 
 on:
   schedule:
@@ -6,7 +9,7 @@ on:
   workflow_dispatch:
     inputs:
       routine:
-        description: Scheduled maintenance routine to run
+        description: Automation routine to run
         required: false
         default: ci-review
         type: choice
@@ -16,7 +19,7 @@ on:
           - stale-prs
 
 concurrency:
-  group: pulld-scheduled-${{ inputs.routine || 'ci-review' }}
+  group: pulld-automations-${{ inputs.routine || 'ci-review' }}
   cancel-in-progress: false
 
 permissions:
@@ -27,11 +30,10 @@ permissions:
   actions: read
 
 jobs:
-  scheduled:
+  automation:
     if: ${{ vars.PULLD_RELAY_URL != '' }}
-    uses: harlan-zw/pulld/.github/workflows/schedule.yml@v0
+    uses: harlan-zw/pulld/.github/workflows/automations.yml@v0
     with:
-      relay-url: ${{ vars.PULLD_RELAY_URL }}
       routine: ${{ inputs.routine || 'ci-review' }}
       priority: -10
       allowed-outputs: propose_patch,upsert_issue,comment
