@@ -2,6 +2,7 @@
 # Enables Stage 0 PR Gate, live Stage 1 Direction scoring (holds Auto merge and
 # short-circuits Stage 2 on Misaligned PRs), and live Stage 2 bundle-cpu checks.
 version: 1
+prConformance: true
 
 review:
   roles:
