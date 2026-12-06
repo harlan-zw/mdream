@@ -1,0 +1,21 @@
+name: Pulld Review
+
+on:
+  pull_request:
+    types: [opened, synchronize, reopened, ready_for_review]
+
+concurrency:
+  group: pulld-review-${{ github.event.pull_request.number }}
+  cancel-in-progress: true
+
+permissions:
+  contents: read
+  pull-requests: write
+  issues: write
+  id-token: write
+
+jobs:
+  review:
+    uses: harlan-zw/pulld/.github/workflows/reusable-review.yml@4e5232fe504974f691766f6c472c7c54116083d6
+    with:
+      relay-url: ${{ vars.PULLD_RELAY_URL }}
