@@ -1,0 +1,37 @@
+name: Pulld Scheduled Routine
+
+on:
+  schedule:
+    - cron: '0 22 * * 0'
+  workflow_dispatch:
+    inputs:
+      routine:
+        description: Scheduled maintenance routine to run
+        required: false
+        default: ci-review
+        type: choice
+        options:
+          - ci-review
+          - dependency-updates
+          - stale-prs
+
+concurrency:
+  group: pulld-scheduled-${{ inputs.routine || 'ci-review' }}
+  cancel-in-progress: false
+
+permissions:
+  id-token: write
+  contents: write
+  pull-requests: write
+  issues: write
+  actions: read
+
+jobs:
+  scheduled:
+    if: ${{ vars.PULLD_RELAY_URL != '' }}
+    uses: harlan-zw/pulld/.github/workflows/schedule.yml@v0
+    with:
+      relay-url: ${{ vars.PULLD_RELAY_URL }}
+      routine: ${{ inputs.routine || 'ci-review' }}
+      priority: -10
+      allowed-outputs: propose_patch,upsert_issue,comment

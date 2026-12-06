@@ -17,9 +17,10 @@ permissions:
 jobs:
   review:
     if: github.event.pull_request.head.repo.full_name == github.repository && !github.event.pull_request.draft
-    uses: harlan-zw/pulld/.github/workflows/run.yml@3e31a284c20e3d25175822013b9a4b500fdef620 # v0.5.0
+    uses: harlan-zw/pulld/.github/workflows/run.yml@v0
     with:
       relay-url: https://pulld-relay.harlanzw.workers.dev
       allowed-outputs: post_review,comment
       trust-tier: trusted
-      prompt: Review this pull request for correctness, security issues, and regressions.
+      priority: 10
+      prompt: Review this pull request diff for correctness, security issues, and regressions. Emit structured findings with severity and confidence.
