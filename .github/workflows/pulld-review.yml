@@ -9,13 +9,17 @@ concurrency:
   cancel-in-progress: true
 
 permissions:
-  contents: read
+  id-token: write
+  contents: write
   pull-requests: write
   issues: write
-  id-token: write
 
 jobs:
   review:
-    uses: harlan-zw/pulld/.github/workflows/reusable-review.yml@4e5232fe504974f691766f6c472c7c54116083d6
+    if: github.event.pull_request.head.repo.full_name == github.repository && !github.event.pull_request.draft
+    uses: harlan-zw/pulld/.github/workflows/run.yml@3e31a284c20e3d25175822013b9a4b500fdef620 # v0.5.0
     with:
-      relay-url: ${{ vars.PULLD_RELAY_URL }}
+      relay-url: https://pulld-relay.harlanzw.workers.dev
+      allowed-outputs: post_review,comment
+      trust-tier: trusted
+      prompt: Review this pull request for correctness, security issues, and regressions.

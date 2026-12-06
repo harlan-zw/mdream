@@ -13,13 +13,17 @@ concurrency:
   cancel-in-progress: false
 
 permissions:
+  id-token: write
   contents: read
   pull-requests: write
   issues: write
-  id-token: write
 
 jobs:
   command:
-    uses: harlan-zw/pulld/.github/workflows/reusable-commands.yml@4e5232fe504974f691766f6c472c7c54116083d6
+    if: >-
+      (github.event_name == 'issue_comment' && github.event.issue.pull_request != null && github.event.issue.state == 'open' && github.event.sender.type == 'User' && contains(fromJSON('["OWNER","MEMBER","COLLABORATOR"]'), github.event.comment.author_association)) ||
+      (github.event_name == 'pull_request_review_comment' && github.event.pull_request.state == 'open' && github.event.pull_request.head.repo.full_name == github.repository && github.event.comment.in_reply_to_id != null && github.event.sender.type == 'User' && contains(fromJSON('["OWNER","MEMBER","COLLABORATOR"]'), github.event.comment.author_association)) ||
+      (github.event_name == 'pull_request_target' && github.event.pull_request.state == 'open' && github.event.label.name == 'pulld:review' && github.event.sender.type == 'User')
+    uses: harlan-zw/pulld/.github/workflows/run-fork-review.yml@3e31a284c20e3d25175822013b9a4b500fdef620 # v0.5.0
     with:
-      relay-url: ${{ vars.PULLD_RELAY_URL }}
+      relay-url: https://pulld-relay.harlanzw.workers.dev
