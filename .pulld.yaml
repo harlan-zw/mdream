@@ -3,6 +3,20 @@
 # short-circuits Stage 2 on Misaligned PRs), and live Stage 2 bundle-cpu checks.
 version: 1
 prConformance: true
+classifierMode: observe
+
+systemProfile:
+  productType: monorepo
+  description: Dual-engine HTML-to-Markdown monorepo for LLM input with Rust (NAPI and edge WASM) and pure JavaScript engines, streaming support, CLI, crawler, and framework integrations.
+  highCostFailureModes:
+    - Breaking output parity between the Rust (NAPI and WASM) and JavaScript engines or between streaming and one-shot conversion
+    - Regressing hot-loop conversion speed, allocations, regex backtracking, or JS/WASM boundary overhead
+    - Introducing heavy runtime dependencies, full DOM parsers, or non-tree-shakeable barrels into core packages
+    - Breaking edge runtime (workerd, edge-light) WASM loading or ESM package export conditions
+  invariants:
+    - Streaming conversion joined across chunks matches one-shot conversion output
+    - Rust (NAPI and edge WASM) and JavaScript engines produce identical Markdown output on shared parity tests
+    - Core packages (mdream, @mdream/js) avoid full DOM dependencies and keep formats and plugins tree-shakeable
 
 review:
   roles:
