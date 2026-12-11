@@ -89,13 +89,11 @@ export default defineEventHandler(async (event) => {
     return
   }
 
-  // Remove .md extension if present
+  // Directory routes are prerendered as /directory/index.md.
   if (hasMarkdownExtension) {
-    path = path.slice(0, -3)
+    path = path.endsWith('/index.md') ? path.slice(0, -'index.md'.length) : path.slice(0, -'.md'.length)
   }
-
-  // Special handling for index.md -> /
-  if (path === '/index') {
+  else if (path === '/index') {
     path = '/'
   }
 

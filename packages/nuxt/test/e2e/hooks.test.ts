@@ -25,6 +25,11 @@ describe('mdream hooks e2e', async () => {
       expect(typeof aboutMarkdown).toBe('string')
       expect(aboutMarkdown).toContain('# About Page')
     })
+
+    it('serves Markdown for a directory index', async () => {
+      const markdown = await $fetch<string>('/about/index.md')
+      expect(markdown).toContain('# About Page')
+    })
   })
 
   describe('mdream:config hook', () => {
