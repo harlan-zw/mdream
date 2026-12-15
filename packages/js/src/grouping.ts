@@ -41,6 +41,9 @@ function wrap(tag: string, body: string) {
 
 type FilterLabel = (html: string) => string
 
+// Main-content isolation needs to see these tags before any remapping.
+export const isolationBoundaries = 'head,main,header,footer,h1,h2,h3,h4,h5,h6'
+
 function render(source: string, root: Element, rules: Map<string, GroupedList>, filterLabel?: FilterLabel): string {
   function mapped(el: Element, tag: string, value: string) {
     const attrs = source.slice(el.start + 1 + el.name.length, el.body - 1)

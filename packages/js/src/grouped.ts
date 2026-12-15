@@ -2,7 +2,7 @@ import type { Overrides } from './grouping'
 import type { MdreamOptions, SplitterOptions, TagOverride, TransformPlugin } from './types'
 import { groupedRanges } from './grouped-ranges'
 import { groupedStream } from './grouped-stream'
-import { createGrouping, prepareGroups } from './grouping'
+import { createGrouping, isolationBoundaries, prepareGroups } from './grouping'
 import { htmlToMarkdown as convert, streamHtmlToMarkdown as stream } from './index'
 import { resolvePlugins } from './pluggable/plugin'
 import { htmlToMarkdownSplitChunks as split } from './splitter'
@@ -30,7 +30,10 @@ function prepare({ tagOverrides, ...options }: GroupedOptions, ranges?: [number,
   const selectors: string[] = []
   const filters: TransformPlugin[] = []
   for (const plugin of plugins) {
-    if ('sourceFilter' in plugin && plugin.sourceFilter) {
+    if ('isolatesMain' in plugin && plugin.isolatesMain) {
+      selectors.push(isolationBoundaries)
+    }
+    else if ('sourceFilter' in plugin && plugin.sourceFilter) {
       const { includeSelectors, excludeSelectors, processChildren, filterPlugin } = plugin.sourceFilter as SourceFilter
       const exclude = excludeSelectors.map(item => item.selector)
       selectors.push(...includeSelectors.map(item => item.selector), ...exclude)

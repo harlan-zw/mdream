@@ -1,5 +1,6 @@
 import { readFileSync } from 'node:fs'
-import { createHtmlGrouper } from '@mdream/js/grouped'
+import { createHtmlGrouper, htmlToMarkdown as groupedJs } from '@mdream/js/grouped'
+import { withMinimalPreset } from '@mdream/js/preset/minimal'
 import { describe, expect, it } from 'vitest'
 import { definitionList } from '../../../src/grouped'
 import * as node from '../../../src/grouped'
@@ -10,6 +11,8 @@ import { engines } from '../../utils/engines'
 const { dl } = definitionList
 const options = { plugins: { tagOverrides: { dl } } }
 const simple = '<dl><dt>HTML</dt><dd>Language</dd></dl>'
+const faq = '<section><h3>Why?</h3><p>First.</p><p>Second.</p></section>'
+const faqRules = { section: { as: 'ol', groupBy: 'h3', tagOverrides: { h3: 'em', p: 'p' } } } as const
 const filteredLabel = '<dl><dt>Label <strong hidden>hidden</strong><b class="skip">secret</b><strong class="omit">private</strong><strong>text</strong></dt><dd>value</dd></dl>'
 const filter = { exclude: ['.skip', '.omit'] }
 const javadoc = `<dl class="notes">
@@ -99,10 +102,20 @@ describe.each(engines)('grouped lists $name', ({ engine }) => {
   })
 
   it('keeps paragraphs scoped to FAQ entries', () => {
-    const section = { as: 'ol', groupBy: 'h3', tagOverrides: { h3: 'em', p: 'p' } } as const
-    expect(engine.htmlToMarkdown('<section><h3>Why?</h3><p>First.</p><p>Second.</p></section><h3>Outside</h3>', {
-      plugins: { tagOverrides: { section } },
+    expect(engine.htmlToMarkdown(`${faq}<h3>Outside</h3>`, {
+      plugins: { tagOverrides: faqRules },
     })).toBe('1. *Why?*\n\n   First.\n\n   Second.\n\n### Outside')
+  })
+
+  it('preserves headings needed for main content isolation', async () => {
+    const html = `<p>Before</p>${faq}<footer>After</footer>`
+    const expected = engine.htmlToMarkdown(html, { plugins: { isolateMain: true } })
+    expect(expected).toContain('Second.')
+    const opts = { plugins: { tagOverrides: faqRules, isolateMain: true } }
+    expect(engine.htmlToMarkdown(html, opts)).toBe(expected)
+    const stream = engine.streamHtmlToMarkdown(ReadableStream.from(bytes(html)), opts)
+    expect((await Array.fromAsync(stream)).join('')).toBe(expected)
+    expect(engine.htmlToMarkdown(`<main>${simple}</main>`, { plugins: { ...options.plugins, isolateMain: true } })).toBe('- **HTML**: Language')
   })
 
   it('respects explicit overrides', () => {
@@ -114,6 +127,14 @@ describe.each(engines)('grouped lists $name', ({ engine }) => {
   it.each(['html', 'text'] as const)('leaves %s alone', (format) => {
     expect(engine.htmlToMarkdown(simple, { format, ...options })).toBe(engine.htmlToMarkdown(simple, { format }))
   })
+})
+
+it('preserves the FAQ boundary in both minimal presets', () => {
+  const expected = native.htmlToMarkdown(faq, { minimal: true })
+  expect(expected).toContain('Why?')
+  expect(node.htmlToMarkdown(faq, { minimal: true, tagOverrides: faqRules })).toBe(expected)
+  expect(groupedJs(faq, { ...withMinimalPreset(), tagOverrides: faqRules })).toBe(expected)
+  expect(node.htmlToMarkdown(faq, { minimal: true, isolateMain: false, tagOverrides: faqRules })).toContain('1. *Why?*')
 })
 
 it('retains the native byte stream BOM policy', async () => {
@@ -139,6 +160,8 @@ it('applies minimal exclusions before remapping containers or children', async (
 it('prepares a serialized preset for the unchanged WASM one-shot and streaming bindings', async () => {
   await wasm.default({ module_or_path: readFileSync(new URL('../../../wasm/mdream_edge_bg.wasm', import.meta.url)) })
   const tagOverrides = JSON.parse(JSON.stringify(definitionList))
+  const isolate = createHtmlGrouper(faqRules, ['head,main,header,footer,h1,h2,h3,h4,h5,h6'])
+  expect(wasm.htmlToMarkdown(isolate(faq, true), { isolateMain: true })).toBe(wasm.htmlToMarkdown(faq, { isolateMain: true }))
   for (const [html, expected] of [...examples, [filteredLabel, '- **Label text**: value'] as const]) {
     const opts = html === filteredLabel ? { filter } : {}
     const prepare = () => createHtmlGrouper(tagOverrides, opts.filter?.exclude)

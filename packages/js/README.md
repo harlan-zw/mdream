@@ -406,6 +406,7 @@ const definitionList = {
 
 If a selector names a source or generated tag, that group keeps its original rendering.
 This keeps filters and extraction on the original HTML.
+When main content isolation needs a tag such as `h3`, the converter keeps the original heading.
 Explicit child overrides also take precedence. Other plugins see the mapped elements.
 Each label must contain only inline content and have at least one body.
 If a group fails these rules or contains unlisted direct children, the whole container keeps its original rendering.

@@ -617,6 +617,7 @@ const definitionList = {
 
 If a selector names a source or generated tag, that group keeps its original rendering.
 This keeps filters and extraction on the original HTML.
+For FAQ headings with `minimal: true`, set `isolateMain: false` to let grouping replace the headings.
 Explicit child overrides also take precedence. Other plugins see the mapped elements.
 Each label must contain only inline content and have at least one body.
 If a group fails these rules or contains unlisted direct children, the whole container keeps its original rendering.
@@ -639,6 +640,8 @@ const markdown = await htmlToMarkdown(feed('<dl><dt>Since:</dt><dd>1.2</dd></dl>
 Create one `feed` per document. For streams, pass each `feed(chunk)` to `stream.processChunk`.
 Pass `feed('', true)` to `stream.processChunk` before calling `stream.finish()`.
 If you use filters or extraction, pass their selectors as the second argument to `createHtmlGrouper`.
+For `isolateMain`, include `'head,main,header,footer,h1,h2,h3,h4,h5,h6'` in that array.
+This preserves the tags that mark the start and end of the main content.
 
 ### Minimal Preset
 

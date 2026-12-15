@@ -123,19 +123,25 @@ fn custom_groups_keep_paragraphs_in_order() {
     target: target.into(),
     join_single: None,
   };
-  groups.insert(
-    "section".into(),
-    GroupedList {
-      ordered: true,
-      group_by: "h3".into(),
-      tag_overrides: HashMap::from([("h3".into(), child("em")), ("p".into(), child("p"))]),
-    },
+  let rule = GroupedList {
+    ordered: true,
+    group_by: "h3".into(),
+    tag_overrides: HashMap::from([("h3".into(), child("em")), ("p".into(), child("p"))]),
+  };
+  groups.insert("section".into(), rule.clone());
+  let html = "<section><h3>Why?</h3><p>First.</p><p>Second.</p></section>";
+  let mut isolated = GroupedLists::default();
+  isolated.insert("section".into(), rule);
+  let opts = HtmlToMarkdownOptions::default().with_plugins(PluginConfig::isolate_main());
+  let expected = html_to_markdown(html, opts.clone());
+  assert!(expected.contains("Second."));
+  assert_eq!(
+    isolated
+      .convert(html, opts, OutputFormat::Markdown)
+      .markdown,
+    expected
   );
-  let result = groups.convert(
-    "<section><h3>Why?</h3><p>First.</p><p>Second.</p></section>",
-    Default::default(),
-    OutputFormat::Markdown,
-  );
+  let result = groups.convert(html, Default::default(), OutputFormat::Markdown);
   assert_eq!(result.markdown, "1. *Why?*\n\n   First.\n\n   Second.");
 }
 

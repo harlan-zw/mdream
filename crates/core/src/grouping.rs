@@ -101,6 +101,12 @@ impl GroupedLists {
           .and_then(|p| p.extraction.as_ref())
           .into_iter()
           .flat_map(|e| &e.selectors),
+      )
+      .map(String::as_str)
+      .chain(
+        plugins
+          .and_then(|p| p.isolate_main.as_ref())
+          .map(|_| "head,main,header,footer,h1,h2,h3,h4,h5,h6"),
       );
     groups.rules.retain(|name, group| {
       group.valid()
