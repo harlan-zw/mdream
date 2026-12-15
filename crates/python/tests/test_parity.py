@@ -5,34 +5,40 @@
 # Run:
 #     pytest crates/python/tests/
 
-import mdream
+import json
+from importlib.metadata import version
+from pathlib import Path
 
 import pytest
 
-from expected import CASES
+import mdream
 
 
-CASE_IDS = [case[0] for case in CASES]
+CASES = json.loads(Path(__file__).with_name("parity.json").read_text(encoding="utf-8"))
+CHUNK_SIZES = [1, 3, 7, 64, 4096]
 
 
-@pytest.mark.parametrize(
-    "name,html,options,expected_md,expected_fm",
-    CASES,
-    ids=CASE_IDS,
-)
-def test_one_shot_matches_core(name, html, options, expected_md, expected_fm):
-    result = mdream.convert(html, options)
-    assert result.markdown == expected_md
-    if expected_fm is None:
-        assert result.frontmatter in (None, {})
-    else:
-        assert result.frontmatter == expected_fm
+@pytest.mark.parametrize("case", CASES, ids=[case["name"] for case in CASES])
+def test_one_shot_matches_shared_fixture(case):
+    result = mdream.convert(case["html"], case.get("python_options"))
+    assert result.markdown == case["markdown"]
+    assert (result.frontmatter or None) == case.get("frontmatter")
     assert result.truncated is False
 
 
-def test_html_to_markdown_matches_convert():
-    for _name, html, options, expected_md, _fm in CASES:
-        assert mdream.html_to_markdown(html, options) == expected_md
+@pytest.mark.parametrize("case", CASES, ids=[case["name"] for case in CASES])
+def test_html_to_markdown_matches_shared_fixture(case):
+    assert mdream.html_to_markdown(case["html"], case.get("python_options")) == case["markdown"]
+
+
+@pytest.mark.parametrize("case", CASES, ids=[case["name"] for case in CASES])
+def test_stream_matches_shared_fixture(case):
+    html = case["html"]
+    for size in CHUNK_SIZES:
+        stream = mdream.MarkdownStream(case.get("python_options"))
+        chunks = [stream.process_chunk(html[i : i + size]) for i in range(0, len(html), size)]
+        chunks.append(stream.finish())
+        assert "".join(chunks) == case["markdown"], f"chunk size {size}"
 
 
 def test_documented_plugin_option_shapes_work():
@@ -61,5 +67,4 @@ def test_html_to_text_omits_markdown_syntax():
 
 
 def test_version_is_exposed():
-    assert isinstance(mdream.__version__, str)
-    assert mdream.__version__
+    assert mdream.__version__ == version("mdream")

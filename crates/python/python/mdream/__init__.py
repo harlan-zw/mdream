@@ -4,6 +4,7 @@ Re-exports the native extension surface from ``mdream._mdream``. No runtime
 dependencies beyond the compiled extension.
 """
 
+from importlib.metadata import version
 from typing import Any
 
 from mdream._mdream import (
@@ -54,18 +55,7 @@ def flatten_tables_options(options: dict[str, Any] | None = None) -> dict[str, A
     return merged
 
 
-try:
-    from importlib.metadata import PackageNotFoundError, version
-except ImportError:  # pragma: no cover - Python < 3.8 not supported anyway
-    version = None  # type: ignore[assignment]
-
-if version is not None:
-    try:
-        __version__ = version("mdream-py")
-    except PackageNotFoundError:  # pragma: no cover - not installed as a package
-        __version__ = "0.0.0"
-else:  # pragma: no cover
-    __version__ = "0.0.0"
+__version__ = version("mdream")
 
 __all__ = [
     "MarkdownStream",

@@ -1,6 +1,9 @@
 [package]
 name = "mdream-python"
-version = "0.1.2"
+
+version.workspace = true
+
+publish = false
 
 edition.workspace = true
 

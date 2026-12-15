@@ -3,7 +3,7 @@ requires = [ "maturin>=1,<2" ]
 build-backend = "maturin"
 
 [project]
-name = "mdream-py"
+name = "mdream"
 dynamic = [ "version" ]
 description = "Fastest HTML to Markdown converter with streaming and plugin support"
 license = "MIT"

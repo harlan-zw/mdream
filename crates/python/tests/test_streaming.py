@@ -2,34 +2,6 @@
 
 import mdream
 
-import pytest
-
-from expected import CASES
-
-
-CHUNK_SIZES = [1, 3, 7, 64, 4096]
-
-
-def stream(html, options, size):
-    s = mdream.MarkdownStream(options)
-    out = []
-    for i in range(0, len(html), size):
-        out.append(s.process_chunk(html[i : i + size]))
-    out.append(s.finish())
-    return "".join(out)
-
-
-@pytest.mark.parametrize(
-    "name,html,options,expected_md,_fm",
-    CASES,
-    ids=[case[0] for case in CASES],
-)
-def test_stream_join_equals_one_shot(name, html, options, expected_md, _fm):
-    one_shot = mdream.convert(html, options).markdown
-    assert one_shot == expected_md
-    for size in CHUNK_SIZES:
-        assert stream(html, options, size) == one_shot, f"chunk size {size}"
-
 
 def test_stream_split_deliberately_mid_tag():
     html = "<h2>Streamed heading</h2><p>Some <strong>bold</strong> words.</p>"

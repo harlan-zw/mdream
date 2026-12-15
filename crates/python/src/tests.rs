@@ -1,6 +1,4 @@
-//! Rust-side checks for the option mapping and panic guard, plus the ignored
-//! generator that (re)writes the committed pytest expectations in
-//! `tests/expected.py` by running the core crate directly.
+//! Rust-side checks for the option mapping and panic guard.
 
 use std::ffi::CString;
 
@@ -8,8 +6,8 @@ use pyo3::exceptions::{PyTypeError, PyValueError};
 use pyo3::prelude::*;
 use pyo3::types::PyDict;
 
-use mdream::types::{HtmlToMarkdownOptions, OutputFormat, PluginConfig};
-use mdream::{get_tag_id, html_to_format_result};
+use mdream::get_tag_id;
+use mdream::types::OutputFormat;
 
 use super::options::parse_options;
 use super::stream::MarkdownStream;
@@ -32,9 +30,7 @@ fn none_options_yield_defaults() {
     assert!(opts.origin.is_none());
     assert_eq!(opts.wrap_width, 0);
     assert_eq!(opts.max_node_bytes, 0);
-    let clean = opts.clean.expect("default clean");
-    assert!(clean.empty_link_text);
-    assert!(!clean.urls && !clean.empty_links && !clean.empty_images);
+    assert!(opts.clean.is_none());
     assert!(opts.plugins.is_none());
     assert_eq!(format, OutputFormat::Markdown);
   });
@@ -201,7 +197,7 @@ fn full_options_dict_maps_field_for_field() {
     let clean = opts.clean.expect("clean");
     assert!(clean.urls && clean.fragments);
     assert!(!clean.empty_links);
-    assert!(clean.empty_link_text);
+    assert!(!clean.empty_link_text);
     let plugins = opts.plugins.expect("plugins");
     let filter = plugins.filter.expect("filter");
     assert_eq!(filter.exclude.as_deref(), Some(&["nav".to_string()][..]));
@@ -269,154 +265,4 @@ fn one_shot_convert_and_stream_join() {
     streamed.push_str(&stream.finish(py).expect("finish"));
     assert_eq!(streamed, result.markdown);
   });
-}
-
-// ── Expected-output generator for the pytest suite ──
-
-/// mdream core commit the committed expectations were first generated from
-/// (the worktree HEAD this crate's parity suite pins).
-const CORE_COMMIT: &str = "59245077";
-
-enum CaseOpts {
-  Default,
-  Origin(&'static str),
-  Frontmatter,
-}
-
-struct Case {
-  name: &'static str,
-  html: &'static str,
-  opts: CaseOpts,
-}
-
-const CASES: &[Case] = &[
-  Case {
-    name: "headings",
-    html: "<h1>Title</h1><h2>Section</h2><h3>Sub</h3><h4>Deep</h4><h5>Deeper</h5><h6>Deepest</h6>",
-    opts: CaseOpts::Default,
-  },
-  Case {
-    name: "emphasis",
-    html: "<p>Some <strong>bold</strong>, <em>italic</em>, <del>struck</del>, and <code>inline code</code> text.</p>",
-    opts: CaseOpts::Default,
-  },
-  Case {
-    name: "links_images",
-    html: "<p>See <a href=\"https://example.com/page\">the guide</a> and <a href=\"/relative\">a relative link</a>.</p><p><img src=\"/images/logo.png\" alt=\"Logo\" /></p>",
-    opts: CaseOpts::Origin("https://example.com/docs/"),
-  },
-  Case {
-    name: "nested_lists",
-    html: "<ul><li>alpha</li><li>beta<ol><li>one</li><li>two<ul><li>deep</li></ul></li></ol></li><li>gamma</li></ul>",
-    opts: CaseOpts::Default,
-  },
-  Case {
-    name: "table_alignment",
-    html: "<table><tr><th align=\"left\">L</th><th align=\"center\">C</th><th align=\"right\">R</th></tr><tr><td>1</td><td>2</td><td>3</td></tr></table>",
-    opts: CaseOpts::Default,
-  },
-  Case {
-    name: "table_colspan",
-    html: "<table><tr><td colspan=\"2\">wide</td></tr><tr><td>a</td><td>b</td></tr></table>",
-    opts: CaseOpts::Default,
-  },
-  Case {
-    name: "code_blocks",
-    html: "<pre><code class=\"language-rust\">fn main() {\n    println!(\"hi\");\n}</code></pre><p>after</p>",
-    opts: CaseOpts::Default,
-  },
-  Case {
-    name: "frontmatter",
-    html: "<html><head><title>Page Title</title><meta name=\"description\" content=\"A test page\"></head><body><h1>Body</h1><p>Text.</p></body></html>",
-    opts: CaseOpts::Frontmatter,
-  },
-];
-
-fn core_opts(opts: &CaseOpts) -> HtmlToMarkdownOptions {
-  match opts {
-    CaseOpts::Default => HtmlToMarkdownOptions::default(),
-    CaseOpts::Origin(origin) => HtmlToMarkdownOptions::default().with_origin(*origin),
-    CaseOpts::Frontmatter => {
-      HtmlToMarkdownOptions::default().with_plugins(PluginConfig::frontmatter())
-    }
-  }
-}
-
-fn py_options_literal(opts: &CaseOpts) -> String {
-  match opts {
-    CaseOpts::Default => "None".to_string(),
-    CaseOpts::Origin(origin) => format!("{{'origin': {}}}", py_str(origin)),
-    CaseOpts::Frontmatter => "{'plugins': {'frontmatter': {}}}".to_string(),
-  }
-}
-
-/// Renders a Rust string as a single-quoted Python literal.
-fn py_str(s: &str) -> String {
-  let mut out = String::with_capacity(s.len() + 2);
-  out.push('\'');
-  for c in s.chars() {
-    match c {
-      '\'' => out.push_str("\\'"),
-      '\\' => out.push_str("\\\\"),
-      '\n' => out.push_str("\\n"),
-      '\r' => out.push_str("\\r"),
-      '\t' => out.push_str("\\t"),
-      c => out.push(c),
-    }
-  }
-  out.push('\'');
-  out
-}
-
-/// Regenerates `crates/python/tests/expected.py`. Ignored by default; run
-/// alongside core output changes, like the cross-engine parity fixtures:
-///
-/// ```text
-/// cargo test -p mdream-python --lib generate_expected -- --ignored --nocapture
-/// ```
-#[test]
-#[ignore = "regenerates crates/python/tests/expected.py; run explicitly"]
-fn generate_expected() {
-  let mut out = String::new();
-  out.push_str("\"\"\"Committed expected outputs for the pytest parity suite.\n\n");
-  out.push_str("Generated once by running the mdream core crate directly (through the\n");
-  out.push_str("generator in crates/python/src/tests.rs); regenerate alongside core\n");
-  out.push_str("output changes, like the cross-engine parity fixtures.\n\n");
-  out.push_str("Provenance:\n");
-  out.push_str(&format!("- mdream core commit: {CORE_COMMIT}\n"));
-  out.push_str("- generator: crates/python/src/tests.rs `generate_expected` (ignored test)\n\n");
-  out.push_str("Regenerate with:\n");
-  out.push_str(
-    "    cargo test -p mdream-python --lib generate_expected -- --ignored --nocapture\n\n",
-  );
-  out.push_str("Each case: (name, html, options, expected_markdown, expected_frontmatter).\n");
-  out.push_str("\"\"\"\n\n");
-  out.push_str("CASES = [\n");
-  for case in CASES {
-    let opts = core_opts(&case.opts);
-    let result = html_to_format_result(case.html, opts, OutputFormat::Markdown);
-    let frontmatter = match result.frontmatter {
-      Some(entries) => {
-        let items: Vec<String> = entries
-          .iter()
-          .map(|(k, v)| format!("{}: {}", py_str(k), py_str(v)))
-          .collect();
-        format!("{{{}}}", items.join(", "))
-      }
-      None => "None".to_string(),
-    };
-    out.push_str(&format!(
-      "    ({}, {}, {}, {}, {}),\n",
-      py_str(case.name),
-      py_str(case.html),
-      py_options_literal(&case.opts),
-      py_str(&result.markdown),
-      frontmatter
-    ));
-  }
-  out.push_str("]\n");
-
-  let path = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("tests/expected.py");
-  std::fs::write(&path, out).expect("write tests/expected.py");
-  println!("wrote {}", path.display());
 }

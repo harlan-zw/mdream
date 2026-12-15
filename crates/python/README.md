@@ -22,9 +22,10 @@ maturin develop --locked
 ```
 
 Use `maturin build --release --locked` to build a wheel.
-The upstream workflow builds artifacts for testing. The
+The upstream distribution and import are both named `mdream`. The
 [`mdream-py` distribution on PyPI](https://pypi.org/project/mdream-py/) comes
-from the contributor's fork. Both builds use the import name `mdream`.
+from the contributor's fork. Use a fresh virtual environment to switch between
+them because both distributions install the same `mdream` module.
 
 ## Quickstart
 
@@ -94,7 +95,7 @@ Top-level keys (all optional):
 | Key             | Type  | Default     | Description |
 | --------------- | ----- | ----------- | ----------- |
 | `origin`        | `str` | — | Base URL used to resolve relative links and image sources. |
-| `clean`         | `dict` | `{"empty_link_text": True}` | Post-processing cleanup rules (see below). Pass `None` to disable all cleanup. |
+| `clean`         | `dict` | `None` | Post-processing cleanup rules (see below). |
 | `plugins`       | `dict` | — | Plugin configuration (see below). |
 | `wrap_width`    | `int` | `0` | Hard-wrap prose at this many characters, breaking on word boundaries. `0` disables wrapping. Code, tables, and headings are never wrapped. |
 | `format`        | `str` | `"markdown"` | Output format: `"markdown"`, `"text"`, or `"html"`. |
@@ -102,7 +103,7 @@ Top-level keys (all optional):
 
 ### `clean`
 
-All flags are `bool`, `false` by default except `empty_link_text`:
+All flags are booleans and default to `False`.
 
 | Key                  | Description |
 | -------------------- | ----------- |
@@ -112,7 +113,7 @@ All flags are `bool`, `false` by default except `empty_link_text`:
 | `redundant_links`    | Strip links where the text equals the URL: `[https://x.com](https://x.com)` → `https://x.com`. |
 | `self_link_headings` | Strip self-referencing heading anchors: `## [Title](#title)` → `## Title`. |
 | `empty_images`       | Strip images with no alt text: `![](url)` → nothing. |
-| `empty_link_text`    | Drop links that produce no visible text: `[](url)` → nothing. **On by default**; pass `False` to keep them. |
+| `empty_link_text`    | Drop links that produce no visible text, such as `[](url)`. |
 
 ### `plugins`
 
@@ -156,6 +157,20 @@ The upstream workflow builds `abi3` wheels (CPython 3.10+) for:
 Source builds require a Rust toolchain and maturin.
 To run the binding's Rust tests, run `cargo test -p mdream-python --locked`
 from `crates/` with a linkable CPython library installed.
+
+## Releases
+
+The Python distribution version follows the Rust workspace version.
+A PyPI release uses a version tag from `main` that matches this version.
+To publish an existing tag, run the Python workflow for that tag.
+
+```sh
+gh workflow run python.yml --ref "v$VERSION" -f publish=true
+```
+
+The publish job uses PyPI Trusted Publishing for the `mdream` project,
+the `harlan-zw/mdream` repository, the `python.yml` workflow,
+and the `pypi` environment.
 
 ## Known limitations
 
