@@ -31,7 +31,7 @@ export function htmlToMarkdown(html: string, options: Partial<MdreamOptions> = {
     ? event => processPluginsForEvent(event, plugins, processor.state, processor.processEvent, processor.skipEvent)
     : processor.processEvent
   if (options.tagOverrides)
-    html = createGrouping(options.tagOverrides)?.(html, true) ?? html
+    html = createGrouping(options.tagOverrides, plugins)?.(html, true) ?? html
   const leftover = parseHtmlStream(html, parseState, handleEvent)
   finalizeParse(leftover, parseState, handleEvent)
   endPlugins(plugins, processor.state)

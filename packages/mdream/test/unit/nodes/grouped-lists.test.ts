@@ -18,6 +18,8 @@ const javadoc = `<dl class="notes">
 </dl>`
 const examples = [
   [simple, '- **HTML**: Language'],
+  [`<a title=Bob's>x</a>${simple}`, 'x\n\n- **HTML**: Language'],
+  ['<dl><dt>X</dt><dd><a href=https://example.com/>link</a></dd></dl>', '- **X**: [link](https://example.com/)'],
   [javadoc, '- **Since:** 1.2\n- **Parameters:**\n  - `name` - the name\n  - `age` - the age\n- **Returns:** the greeting'],
   [`<dl><dt>Web</dt><dd>${simple}</dd><dt>Runtime</dt><dd>JS</dd></dl>`, '- **Web**\n  - **HTML**: Language\n- **Runtime**: JS'],
   ['<dl><dt>Term with <strong>bold</strong></dt><dd><a href="/x">link</a></dd></dl>', '- **Term with bold**: [link](/x)'],
@@ -51,6 +53,7 @@ describe.each(engines)('grouped lists $name', ({ engine }) => {
     `<table><tr><td>${simple}</td><th>${simple}</th></tr></table>`,
     `<pre>${simple}</pre>`,
     `<textarea>${simple}</textarea>`,
+    `<plaintext>${simple}</plaintext>`,
     `<script>const x = "${simple}"</script><p>after</p>`,
   ])('preserves the original rendering of %s', async (html) => {
     const expected = engine.htmlToMarkdown(html)
@@ -135,6 +138,20 @@ describe.each(engines)('group boundaries $name', ({ engine }) => {
     const html = '<dl class="skip"><dt>A</dt><dd>secret</dd></dl><dl><dt>X</dt><dd class="skip">hidden</dd><dd>public</dd></dl>'
     const result = engine.htmlToMarkdown(html, { plugins: { ...options.plugins, filter: { exclude: ['.skip'] } } })
     expect(result).toBe('- **X**\n  - public')
+  })
+
+  it('preserves source names for filters and extraction', async () => {
+    const opts = { plugins: { filter: { exclude: ['dd'] } } }
+    const expected = engine.htmlToMarkdown(simple, opts)
+    const grouped = { plugins: { ...options.plugins, ...opts.plugins } }
+    expect(engine.htmlToMarkdown(simple, grouped)).toBe(expected)
+    const stream = engine.streamHtmlToMarkdown(ReadableStream.from(bytes(simple)), grouped)
+    expect((await Array.fromAsync(stream)).join('')).toBe(expected)
+    const terms: string[] = []
+    engine.htmlToMarkdown(simple, { plugins: { ...options.plugins, extraction: {
+      dt: node => terms.push(node.textContent),
+    } } })
+    expect(terms).toEqual(['HTML'])
   })
 
   it('filters nested emphasis before rendering the label', async () => {

@@ -613,7 +613,8 @@ const definitionList = {
 - `joinSingle` removes a lone item wrapper. Inline content follows the label without repeating a trailing separator. Blocks keep their indentation.
 - For FAQs, use `section: { as: 'ul', groupBy: 'h3', tagOverrides: { h3: 'strong', p: 'p' } }`.
 
-Grouping runs before plugins. Selectors see the resulting elements. Explicit child overrides outside the group take precedence.
+If a filter or extraction selector names a source tag such as `dd`, that group keeps its original rendering.
+Explicit child overrides also take precedence. Other plugins see the mapped elements.
 Each label must contain only inline content and have at least one body.
 If a group fails these rules or contains unlisted direct children, the whole container keeps its original rendering.
 The preset also skips table cells and preformatted text.

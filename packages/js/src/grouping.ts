@@ -1,5 +1,5 @@
 import type { GroupedList } from './grouped-list'
-import type { EngineOptions } from './types'
+import type { EngineOptions, TransformPlugin } from './types'
 import { checkGroup } from './grouped-list'
 import { decodeHTMLEntities } from './utils'
 
@@ -16,9 +16,9 @@ interface Element {
 
 // No tag tables or scanner state on the default path.
 function createTagSets() {
-  const voidTags = new Set('area base br col embed hr img input link meta param source track wbr'.split(' '))
+  const voidTags = new Set('area base br col embed hr img input keygen link meta param source track wbr'.split(' '))
   const blocks = new Set('address article aside blockquote caption dd details dialog div dl dt fieldset figcaption figure footer form h1 h2 h3 h4 h5 h6 header hgroup hr li main menu nav ol p pre section summary table tbody td tfoot th thead tr ul'.split(' '))
-  const opaque = new Set(['script', 'style', 'textarea', 'title', 'iframe', 'xmp'])
+  const opaque = new Set(['script', 'style', 'textarea', 'title', 'iframe', 'xmp', 'plaintext', 'noscript', 'noembed', 'datalist', 'noframes'])
   const excluded = new Set(['td', 'th', 'pre'])
   return { voidTags, blocks, opaque, excluded }
 }
@@ -154,28 +154,41 @@ function render(source: string, root: Element, rules: Map<string, GroupedList>):
   return list(root, rules.get(root.name)!) ?? source
 }
 
+// Only built-in filters and extraction declare selectors. Custom hooks see mapped nodes.
+function selectsSource(plugin: TransformPlugin & { sourceSelectors?: () => string[] }, name: string, rule: GroupedList) {
+  return plugin.sourceSelectors?.().some(selector => selector.split(',').some((part) => {
+    const tag = part.trim().split(/[.#[\]]/, 1)[0]!
+    return tag === name || Object.hasOwn(rule.tagOverrides, tag)
+  }))
+}
+
 // A streaming lexical pass runs only for grouped overrides. It never runs
 // plugins or decodes body text. The normal converter receives each byte once.
-export function createGrouping(overrides: NonNullable<EngineOptions['tagOverrides']>) {
+export function createGrouping(overrides: NonNullable<EngineOptions['tagOverrides']>, plugins: TransformPlugin[], ranges?: [number, number][]) {
   let rules: Map<string, GroupedList> | undefined
   for (const [name, rule] of Object.entries(overrides)) {
     if (!rule || typeof rule === 'string' || !('groupBy' in rule))
       continue
     checkGroup(rule)
+    // A selector on a source tag must see that element before any remapping.
+    if (plugins.some(plugin => selectsSource(plugin, name, rule)))
+      continue
     if (!Object.keys(rule.tagOverrides).some(child => Object.hasOwn(overrides, child)))
       (rules ??= new Map()).set(name, rule)
   }
   if (!rules)
     return
 
-  return scanner(rules)
+  return scanner(rules, ranges)
 }
 
-function scanner(rules: Map<string, GroupedList>) {
+function scanner(rules: Map<string, GroupedList>, ranges?: [number, number][]) {
   const { voidTags, opaque } = tags ??= createTagSets()
   let source = ''
   let cursor = 0
   let quote = 0
+  let beforeValue = false
+  let unquoted = false
   let scanned = 0
   let passthrough = false
   let text = ''
@@ -202,11 +215,21 @@ function scanner(rules: Map<string, GroupedList>) {
         if (c === quote)
           quote = 0
       }
-      else if (c === 34 || c === 39) {
-        quote = c
-      }
       else if (c === 62) {
         return i + 1
+      }
+      else if (c === 32 || c === 9 || c === 10 || c === 12 || c === 13) {
+        unquoted = false
+      }
+      else if (beforeValue) {
+        beforeValue = false
+        if (c === 34 || c === 39)
+          quote = c
+        else
+          unquoted = true
+      }
+      else if (!unquoted && c === 61) {
+        beforeValue = true
       }
     }
     scanned = source.length
@@ -265,7 +288,8 @@ function scanner(rules: Map<string, GroupedList>) {
       scanned = 0
       cursor = end
       const name = source.startsWith('<!--', start) ? '!--' : source.slice(nameStart, end - 1).split(/[\t\n\f\r /]/, 1)[0]!.toLowerCase()
-      const single = !close && (name === '!--' || voidTags.has(name) || source[end - 2] === '/')
+      const single = !close && (name === '!--' || voidTags.has(name) || (!unquoted && source[end - 2] === '/'))
+      beforeValue = unquoted = false
       if (raw && name !== raw)
         continue
       if (opaque.has(name) && !single)
@@ -320,7 +344,10 @@ function scanner(rules: Map<string, GroupedList>) {
             stack.pop()
             if (!depth) {
               const html = source.slice(0, cursor)
-              output += encoder.encode(html).length <= maxBytes ? render(html, parent, rules) : html
+              const mapped = encoder.encode(html).length <= maxBytes ? render(html, parent, rules) : html
+              if (ranges && mapped !== html)
+                ranges.push([output.length, output.length + mapped.length])
+              output += mapped
             }
           }
         }

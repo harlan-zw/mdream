@@ -2,6 +2,19 @@ import { htmlToMarkdown, streamHtmlToMarkdown, definitionList as tagOverrides } 
 import { htmlToMarkdownSplitChunks } from '@mdream/js/splitter'
 import { expect, it } from 'vitest'
 
+it('retains headings in unrelated lists', () => {
+  const html = '<dl><dt>A</dt><dd>B</dd></dl><ul><li><h2>Heading</h2><p>Body</p></li></ul>'
+  const chunks = htmlToMarkdownSplitChunks(html, { tagOverrides, stripHeaders: false })
+  expect(chunks.at(-1)?.metadata.headers?.h2).toBe('Heading')
+})
+
+it('leaves the stream unlocked after invalid grouping', async () => {
+  const input = new ReadableStream<string>({ start: controller => controller.close() })
+  const dl = { ...tagOverrides.dl, tagOverrides: { dt: 'invalid' } }
+  await expect(Array.fromAsync(streamHtmlToMarkdown(input, { tagOverrides: { dl } }))).rejects.toThrow(/label/)
+  expect(input.locked).toBe(false)
+})
+
 it('keeps the first item together even when it exceeds the chunk size', () => {
   const html = '<dl><dt>Parameters:</dt><dd>A</dd><dd>B</dd><dt>X</dt><dd>Y</dd></dl>'
   const chunks = htmlToMarkdownSplitChunks(html, { tagOverrides, chunkSize: 18, chunkOverlap: 3 })

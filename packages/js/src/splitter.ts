@@ -229,9 +229,9 @@ export function* htmlToMarkdownSplitChunksStream(
   assertEngineOptions(options, 'splitter')
   checkClean(options)
   const opts = createOptions(options)
-  const converted = options.tagOverrides && createGrouping(options.tagOverrides)?.(html, true)
-  const grouped = converted !== undefined && converted !== html
-  html = converted ?? html
+  const ranges: [number, number][] | undefined = options.tagOverrides && !opts.returnEachLine ? [] : undefined
+  if (options.tagOverrides)
+    html = createGrouping(options.tagOverrides, opts.resolvedPlugins, ranges)?.(html, true) ?? html
 
   if (opts.chunkOverlap >= opts.chunkSize) {
     throw new Error('chunkOverlap must be less than chunkSize')
@@ -268,11 +268,12 @@ export function* htmlToMarkdownSplitChunksStream(
   const itemPositions: { start: OutputPosition, end: OutputPosition }[] = []
   let itemStart: OutputPosition | undefined
   let itemDepth = 0
+  let grouped = false
   const handleEvent = (event: NodeEvent) => {
     const { type: eventType, node } = event
     if (node.type === ELEMENT_NODE) {
       const tagId = (node as ElementNode).tagId
-      if (grouped && !opts.returnEachLine) {
+      if (grouped) {
         if (tagId === TAG_LI) {
           if (eventType === NodeEventEnter && itemDepth++ === 0)
             itemStart = positions.capture()
@@ -328,7 +329,19 @@ export function* htmlToMarkdownSplitChunksStream(
     tagOverrideHandlers: opts.tagOverrideHandlers,
     urlBaseTarget: processor.state,
   }
-  const leftover = parseHtmlStream(html, parseState, handleEvent)
+  // Only generated list items own an atomic range. Regular lists still update headings.
+  let at = 0
+  let pending = ''
+  if (ranges?.length) {
+    for (const [start, end] of ranges) {
+      pending = parseHtmlStream(pending + html.slice(at, start), parseState, handleEvent)
+      grouped = true
+      pending = parseHtmlStream(pending + html.slice(start, end), parseState, handleEvent)
+      grouped = false
+      at = end
+    }
+  }
+  const leftover = parseHtmlStream(at ? pending + html.slice(at) : html, parseState, handleEvent)
   finalizeParse(leftover, parseState, handleEvent)
   endPlugins(opts.resolvedPlugins, processor.state)
   endSection()

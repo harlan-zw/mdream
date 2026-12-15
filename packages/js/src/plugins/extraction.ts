@@ -23,7 +23,7 @@ function createExtractionHooks(matcherCallbacks: { matcher: ReturnType<typeof pa
   // Track elements we're currently collecting content for
   const trackedElements = new Map<ElementNode, { textContent: string, callbacks: ExtractionCallback[] }>()
 
-  return createPlugin({
+  const hooks = createPlugin({
     onNodeEnter(element) {
       // Check if this element matches any of our selectors
       let callbacks: ExtractionCallback[] | undefined
@@ -72,4 +72,5 @@ function createExtractionHooks(matcherCallbacks: { matcher: ReturnType<typeof pa
       }
     },
   })
+  return Object.assign(hooks, { sourceSelectors: () => matcherCallbacks.map(({ matcher }) => matcher.toString()) })
 }

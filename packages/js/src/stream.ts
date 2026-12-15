@@ -24,6 +24,7 @@ export async function* streamHtmlToMarkdown(
   if (!htmlStream) {
     throw new Error('Invalid HTML stream provided')
   }
+  const group = options.tagOverrides && createGrouping(options.tagOverrides, resolvedPlugins)
   const decoder = new TextDecoder('utf-8', { ignoreBOM: true })
   const reader = htmlStream.getReader()
 
@@ -42,7 +43,6 @@ export async function* streamHtmlToMarkdown(
     ? event => processPluginsForEvent(event, resolvedPlugins, processor.state, processor.processEvent, processor.skipEvent)
     : processor.processEvent
 
-  const group = options.tagOverrides && createGrouping(options.tagOverrides)
   const incrementalPlainText = resolvedPlugins.length === 0 && !options.wrapWidth && !tagOverrideHandlers?.size
   let remainingHtml = ''
 

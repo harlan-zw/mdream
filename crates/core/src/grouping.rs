@@ -71,8 +71,37 @@ impl GroupedLists {
       .plugins
       .as_ref()
       .and_then(|p| p.tag_overrides.as_ref());
+    // A selector on a source tag must see that element before any remapping.
+    let plugins = options.plugins.as_ref();
+    let filter = plugins.and_then(|p| p.filter.as_ref());
+    let selectors = filter
+      .and_then(|f| f.include.as_ref())
+      .into_iter()
+      .flatten()
+      .chain(
+        filter
+          .and_then(|f| f.exclude.as_ref())
+          .into_iter()
+          .flatten(),
+      )
+      .chain(
+        plugins
+          .and_then(|p| p.extraction.as_ref())
+          .into_iter()
+          .flat_map(|e| &e.selectors),
+      );
     groups.rules.retain(|name, group| {
       group.valid()
+        && !selectors.clone().any(|s| {
+          s.split(',').any(|part| {
+            let tag = part
+              .trim()
+              .split(['.', '#', '['])
+              .next()
+              .unwrap_or_default();
+            tag == name || group.tag_overrides.contains_key(tag)
+          })
+        })
         && !entries.is_some_and(|entries| {
           entries
             .iter()
@@ -166,7 +195,17 @@ fn excluded(name: &str) -> bool {
 fn opaque(name: &str) -> bool {
   matches!(
     name,
-    "script" | "style" | "textarea" | "title" | "iframe" | "xmp"
+    "script"
+      | "style"
+      | "textarea"
+      | "title"
+      | "iframe"
+      | "xmp"
+      | "plaintext"
+      | "noscript"
+      | "noembed"
+      | "datalist"
+      | "noframes"
   )
 }
 
@@ -398,13 +437,23 @@ impl Render<'_> {
 // The ordinary path owns no scanner or tag stack. On overflow forward the
 // original bytes until this container closes, even if a nested group is valid.
 const MAX_BYTES: usize = 1024 * 1024;
+
+#[derive(Default)]
+enum Attribute {
+  #[default]
+  Name,
+  BeforeValue,
+  Quoted(u8),
+  Unquoted,
+}
+
 #[derive(Default)]
 pub(crate) struct Grouping {
   rules: Rules,
   source: String,
   cursor: usize,
   scanned: usize,
-  quote: u8,
+  attribute: Attribute,
   raw: String,
   blocked: usize,
   cell: bool,
@@ -427,14 +476,22 @@ impl Grouping {
       }
     } else {
       for (i, &c) in bytes.iter().enumerate().skip((start + 1).max(self.scanned)) {
-        if self.quote != 0 {
-          if c == self.quote {
-            self.quote = 0;
+        match self.attribute {
+          Attribute::Quoted(q) => {
+            if c == q {
+              self.attribute = Attribute::Name;
+            }
           }
-        } else if c == b'"' || c == b'\'' {
-          self.quote = c;
-        } else if c == b'>' {
-          return Some(i + 1);
+          _ if c == b'>' => return Some(i + 1),
+          Attribute::Name if c == b'=' => self.attribute = Attribute::BeforeValue,
+          Attribute::BeforeValue if matches!(c, b'"' | b'\'') => {
+            self.attribute = Attribute::Quoted(c)
+          }
+          Attribute::BeforeValue if !c.is_ascii_whitespace() => {
+            self.attribute = Attribute::Unquoted
+          }
+          Attribute::Unquoted if c.is_ascii_whitespace() => self.attribute = Attribute::Name,
+          _ => {}
         }
       }
     }
@@ -571,8 +628,11 @@ impl Grouping {
           .unwrap_or_default()
           .to_ascii_lowercase()
       };
+      let slash =
+        self.source.as_bytes()[end - 2] == b'/' && !matches!(self.attribute, Attribute::Unquoted);
+      self.attribute = Attribute::Name;
       let single = !close
-        && (self.source.as_bytes()[end - 2] == b'/'
+        && (slash
           || matches!(
             name.as_str(),
             "!--"
@@ -584,6 +644,7 @@ impl Grouping {
               | "hr"
               | "img"
               | "input"
+              | "keygen"
               | "link"
               | "meta"
               | "param"
