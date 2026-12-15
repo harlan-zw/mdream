@@ -1,0 +1,110 @@
+[
+  {
+    "name": "headings",
+    "html": "<h1>Title</h1><h2>Section</h2><h3>Sub</h3><h4>Deep</h4><h5>Deeper</h5><h6>Deepest</h6>",
+    "markdown": "# Title\n\n## Section\n\n### Sub\n\n#### Deep\n\n##### Deeper\n\n###### Deepest"
+  },
+  {
+    "name": "emphasis",
+    "html": "<p>Some <strong>bold</strong>, <em>italic</em>, <del>struck</del>, and <code>inline code</code> text.</p>",
+    "markdown": "Some **bold**, *italic*, ~~struck~~, and `inline code` text."
+  },
+  {
+    "name": "links_images",
+    "html": "<p>See <a href=\"https://example.com/page\">the guide</a> and <a href=\"/relative\">a relative link</a>.</p><p><img src=\"/images/logo.png\" alt=\"Logo\" /></p>",
+    "markdown": "See [the guide](https://example.com/page) and [a relative link](https://example.com/relative).\n\n![Logo](https://example.com/images/logo.png)",
+    "python_options": {
+      "origin": "https://example.com/docs/"
+    },
+    "node_options": {
+      "origin": "https://example.com/docs/"
+    }
+  },
+  {
+    "name": "nested_lists",
+    "html": "<ul><li>alpha</li><li>beta<ol><li>one</li><li>two<ul><li>deep</li></ul></li></ol></li><li>gamma</li></ul>",
+    "markdown": "- alpha\n- beta\n  1. one\n  2. two\n     - deep\n- gamma"
+  },
+  {
+    "name": "table_alignment",
+    "html": "<table><tr><th align=\"left\">L</th><th align=\"center\">C</th><th align=\"right\">R</th></tr><tr><td>1</td><td>2</td><td>3</td></tr></table>",
+    "markdown": "| L | C | R |\n| :--- | :---: | ---: |\n| 1 | 2 | 3 |"
+  },
+  {
+    "name": "table_colspan",
+    "html": "<table><tr><td colspan=\"2\">wide</td></tr><tr><td>a</td><td>b</td></tr></table>",
+    "markdown": "| wide | |\n| --- | --- |\n| a | b |"
+  },
+  {
+    "name": "code_blocks",
+    "html": "<pre><code class=\"language-rust\">fn main() {\n    println!(\"hi\");\n}</code></pre><p>after</p>",
+    "markdown": "```rust\nfn main() {\n    println!(\"hi\");\n}\n```\n\nafter"
+  },
+  {
+    "name": "frontmatter",
+    "html": "<html><head><title>Page Title</title><meta name=\"description\" content=\"A test page\"></head><body><h1>Body</h1><p>Text.</p></body></html>",
+    "markdown": "---\ntitle: \"Page Title\"\nmeta:\n  description: \"A test page\"\n---\n\n# Body\n\nText.",
+    "python_options": {
+      "plugins": {
+        "frontmatter": {}
+      }
+    },
+    "node_options": {
+      "frontmatter": {}
+    },
+    "frontmatter": {
+      "title": "Page Title",
+      "description": "A test page"
+    }
+  },
+  {
+    "name": "default empty link",
+    "html": "<p>Keep <a href=\"/link\"></a> this.</p>",
+    "markdown": "Keep [](/link) this."
+  },
+  {
+    "name": "remove empty link",
+    "html": "<p>Keep <a href=\"/link\"></a> this.</p>",
+    "markdown": "Keep  this.",
+    "python_options": {
+      "clean": {
+        "empty_link_text": true
+      }
+    },
+    "node_options": {
+      "clean": {
+        "emptyLinkText": true
+      }
+    }
+  },
+  {
+    "name": "URL cleanup preserves empty links",
+    "html": "<p>Keep <a href=\"/link\"></a> this.</p>",
+    "markdown": "Keep [](/link) this.",
+    "python_options": {
+      "clean": {
+        "urls": true
+      }
+    },
+    "node_options": {
+      "clean": {
+        "urls": true
+      }
+    }
+  },
+  {
+    "name": "fragment cleanup resolves forward links",
+    "html": "<p><a href=\"#later\">Read this</a> <a href=\"#missing\">Missing</a></p><h2>Later</h2>",
+    "markdown": "[Read this](#later) Missing\n\n## Later",
+    "python_options": {
+      "clean": {
+        "fragments": true
+      }
+    },
+    "node_options": {
+      "clean": {
+        "fragments": true
+      }
+    }
+  }
+]

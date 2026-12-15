@@ -79,6 +79,10 @@ crates/target/
 crates/edge/pkg/
 crates/edge/pkg-bundler/
 crates/edge/test-worker/wasm/
+crates/python/.venv/
+crates/python/**/__pycache__/
+crates/python/python/mdream/_mdream*.so
+crates/python/python/mdream/_mdream*.pyd
 perf.data
 
 bench/rust-perf/target/

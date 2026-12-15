@@ -2,6 +2,12 @@
 members = [
   "core",
   "node",
+  "edge",
+  "python"
+]
+default-members = [
+  "core",
+  "node",
   "edge"
 ]
 exclude = [ "core/fuzz" ]
