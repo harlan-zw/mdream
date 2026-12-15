@@ -3,7 +3,9 @@ import type { ParseState } from './parse'
 import type { ElementNode, EngineOptions, NodeEvent, TextNode } from './types'
 import { ELEMENT_NODE, NodeEventEnter, NodeEventExit, TAG_P, TAG_PRE, TAG_TD, TAG_TH, TagIdMap, TEXT_NODE } from './const'
 import { checkGroup } from './grouped-list'
+import { shouldProtectDecodedEntityReferences } from './parse'
 import { tagHandlers } from './tags'
+import { decodeHTMLEntities } from './utils'
 
 interface Part {
   node: ElementNode | TextNode
@@ -36,6 +38,7 @@ export function groupEvents(overrides: NonNullable<EngineOptions['tagOverrides']
     state.tagOverrideHandlers = undefined
   const depth = state.depthMap
   const stack: Part[] = []
+  const encoded = new WeakSet<TextNode>()
   let size = 0
   const encoder = new TextEncoder()
 
@@ -49,7 +52,9 @@ export function groupEvents(overrides: NonNullable<EngineOptions['tagOverrides']
     const node = part.node
     if (node.excludedFromMarkdown || node.tagHandler?.excludesTextNodes)
       return ''
-    return 'value' in node ? node.value : part.children.map(visible).join('')
+    if ('value' in node)
+      return encoded.has(node) ? decodeHTMLEntities(node.value) : node.value
+    return part.children.map(visible).join('')
   }
 
   function wrap(name: string, children: Part[]): Part {
@@ -159,6 +164,8 @@ export function groupEvents(overrides: NonNullable<EngineOptions['tagOverrides']
     node.index = index
     if ('name' in node && node.tagId !== undefined)
       depth[node.tagId]!++
+    if ('value' in node && encoded.has(node))
+      node.value = decodeHTMLEntities(node.value, false, shouldProtectDecodedEntityReferences(state))
     render({ type: NodeEventEnter, node })
     if ('name' in node) {
       const generated = root && mapped
@@ -186,6 +193,7 @@ export function groupEvents(overrides: NonNullable<EngineOptions['tagOverrides']
         return render(event)
       }
       size = 0
+      state.deferredEntities = encoded
     }
     const root = stack[0]
     if (event.type === NodeEventEnter) {
@@ -215,6 +223,7 @@ export function groupEvents(overrides: NonNullable<EngineOptions['tagOverrides']
       if (id !== undefined)
         depth[id]!--
     }
+    state.deferredEntities = undefined
     emit(first, first.node.parent, first.node.index, !stack.length && !state.finalizing, '', true)
     stack.length = 0
   }

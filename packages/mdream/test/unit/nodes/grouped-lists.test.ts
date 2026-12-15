@@ -26,6 +26,8 @@ const javadoc = `<dl class="notes">
 </dl>`
 const examples = [
   [simple, '- **HTML**: Language'],
+  ['<dl><dt>&amp;lt;</dt><dd>&amp;#65; &amp;amp;lt;</dd></dl>', '- **\\&lt;**: \\&#65; \\&amp;lt;'],
+  ['<dl><dt>Tag</dt><dd><code>&amp;lt;</code></dd><dd>&amp;lt;</dd></dl>', '- **Tag**\n  - `&lt;`\n  - \\&lt;'],
   ['<dl><dt>A</dt><dd><p>bar</p> <ul><li>one</li></ul></dd></dl>', '- **A**\n\n  bar\n  - one'],
   ['<dl><dt>Foo <strong class="x">bar</strong></dt><dd>Value</dd></dl>', '- **Foo bar**: Value'],
   ['<dl><dt>Foo<template>:</template></dt><dd>Value</dd></dl>', '- **Foo**: Value'],
@@ -124,6 +126,7 @@ describe.each(engines)('grouped lists $name', ({ engine }) => {
 
   it.each([
     '<dl><dt>one</dt><dt>two</dt><dd>value</dd></dl>',
+    '<dl><dt>&amp;lt;</dt><dt>two</dt><dd>&amp;lt;</dd></dl>',
     '<dl><dd>no term</dd></dl>',
     '<dl><dt>ok</dt><dd>yes</dd><dt>missing</dt></dl>',
     '<dl><dt>ok</dt><dd>yes</dd><div>extra</div></dl>',

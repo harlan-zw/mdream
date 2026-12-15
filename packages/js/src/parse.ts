@@ -144,7 +144,7 @@ function isAsciiAlpha(code: number): boolean {
   return (code >= 65 && code <= 90) || (code >= 97 && code <= 122)
 }
 
-function shouldProtectDecodedEntityReferences(state: ParseState): boolean {
+export function shouldProtectDecodedEntityReferences(state: ParseState): boolean {
   const depthMap = state.depthMap
   return !state.plainText
     && !depthMap[TAG_TITLE]
@@ -636,6 +636,8 @@ export interface ParseOptions {
 
 export interface ParseState {
   finalizing?: boolean
+  /** Grouped text needs the output ancestors to decide how to escape entities. */
+  deferredEntities?: WeakSet<TextNode>
   /** Map of tag names to their current nesting depth - uses TypedArray for performance */
   depthMap: Uint16Array
   /** Current overall nesting depth */
@@ -1648,10 +1650,6 @@ function processTextBuffer(textBuffer: string, state: ParseState, handleEvent: (
   }
 
   const sourceLead = containsWhitespace && !inPreTag ? leadingWhitespaceLength(text) : 0
-  if (state.hasEncodedHtmlEntity) {
-    text = decodeHTMLEntities(String(text), false, shouldProtectDecodedEntityReferences(state))
-    state.hasEncodedHtmlEntity = false
-  }
 
   // Create text node
   const textNode: TextNode = {
@@ -1662,6 +1660,13 @@ function processTextBuffer(textBuffer: string, state: ParseState, handleEvent: (
     depth: state.depth,
     containsWhitespace,
     excludedFromMarkdown: excludesTextNodes,
+  }
+  if (state.hasEncodedHtmlEntity) {
+    if (state.deferredEntities)
+      state.deferredEntities.add(textNode)
+    else
+      textNode.value = decodeHTMLEntities(String(text), false, shouldProtectDecodedEntityReferences(state))
+    state.hasEncodedHtmlEntity = false
   }
   if (state.endTagClosedNothing)
     textNode.joinsPrevious = true
