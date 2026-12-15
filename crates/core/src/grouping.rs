@@ -286,14 +286,14 @@ fn style(name: &str) -> &str {
   }
 }
 
-fn inline(el: &Element) -> bool {
-  !matches!(
-    el.name.as_str(),
+fn closes_paragraph(name: &str) -> bool {
+  matches!(
+    name,
     "address"
       | "article"
       | "aside"
       | "blockquote"
-      | "caption"
+      | "center"
       | "dd"
       | "details"
       | "dialog"
@@ -312,11 +312,9 @@ fn inline(el: &Element) -> bool {
       | "h5"
       | "h6"
       | "header"
-      | "hgroup"
       | "hr"
       | "li"
       | "main"
-      | "menu"
       | "nav"
       | "ol"
       | "p"
@@ -324,14 +322,17 @@ fn inline(el: &Element) -> bool {
       | "section"
       | "summary"
       | "table"
-      | "tbody"
-      | "td"
-      | "tfoot"
-      | "th"
-      | "thead"
-      | "tr"
       | "ul"
-  ) && el.children.iter().all(inline)
+  )
+}
+
+fn inline(el: &Element) -> bool {
+  !closes_paragraph(&el.name)
+    && !matches!(
+      el.name.as_str(),
+      "caption" | "hgroup" | "menu" | "tbody" | "td" | "tfoot" | "th" | "thead" | "tr"
+    )
+    && el.children.iter().all(inline)
 }
 
 struct Render<'a> {
@@ -350,6 +351,10 @@ impl Render<'_> {
   }
 
   fn content(&self, el: &Element, emphasis: &str, paragraphs: bool) -> String {
+    // A generated list would close its paragraph and escape the parent's filters.
+    if el.name == "p" {
+      return self.source[el.body..el.close].to_owned();
+    }
     let mut at = el.body;
     let mut result = String::new();
     let mut run = String::new();
@@ -543,6 +548,7 @@ pub(crate) struct Grouping {
   attribute: Attribute,
   raw: String,
   blocked: usize,
+  paragraph: bool,
   cell: bool,
   tables: Vec<bool>,
   root: String,
@@ -766,8 +772,19 @@ impl Grouping {
           self.blocked + 1
         };
       }
+      if name == "p" {
+        self.paragraph = !close && !single;
+      } else if self.paragraph && !close && closes_paragraph(&name) {
+        self.paragraph = false;
+      }
       if self.root.is_empty() {
-        if self.blocked != 0 || self.cell || close || single || !self.rules.contains_key(&name) {
+        if self.blocked != 0
+          || self.cell
+          || close
+          || single
+          || (self.paragraph && name != "p")
+          || !self.rules.contains_key(&name)
+        {
           continue;
         }
         output.push_str(&self.source[base..start]);

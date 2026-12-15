@@ -52,6 +52,45 @@ fn ignores_discarded_punctuation() {
 }
 
 #[test]
+fn inline_groups_cannot_close_excluded_paragraphs() {
+  let groups = || {
+    let mut groups = GroupedLists::definition_list();
+    let child = |tag: &str| GroupChild {
+      target: tag.into(),
+      join_single: None,
+    };
+    groups.insert(
+      "span".into(),
+      GroupedList {
+        ordered: false,
+        group_by: "b".into(),
+        tag_overrides: HashMap::from([("b".into(), child("strong")), ("i".into(), child("li"))]),
+      },
+    );
+    groups
+  };
+  let opts = HtmlToMarkdownOptions::default().with_plugins(PluginConfig {
+    filter: Some(FilterConfig::exclude(&[".private"])),
+    ..Default::default()
+  });
+  let html = r#"<p class="private"><span><b>Name</b><i>Secret</i></span></p><span><b>Public</b><i>Visible</i></span>"#;
+  let expected = "- **Public**\n  - Visible";
+  assert_eq!(
+    groups()
+      .convert(html, opts.clone(), OutputFormat::Markdown)
+      .markdown,
+    expected
+  );
+  let mut stream = groups().stream(opts, OutputFormat::Markdown);
+  let mut output = String::new();
+  for i in 0..html.len() {
+    output += &stream.process_chunk(&html[i..i + 1]);
+  }
+  output += &stream.finish();
+  assert_eq!(output, expected);
+}
+
+#[test]
 fn filters_ignore_generated_elements() {
   let html = "<dl><dt>A</dt><dd class='test'>value</dd><dt>B</dt><dd class='test'>text<ol><li>nested</li></ol></dd></dl>";
   for tag in ["ul", "li", "strong", "span", "div", "p"] {

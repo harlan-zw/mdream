@@ -18,10 +18,11 @@ interface Element {
 // No tag tables or scanner state on the default path.
 function createTagSets() {
   const voidTags = new Set('area base br col embed hr img input keygen link meta param source track wbr'.split(' '))
-  const blocks = new Set('address article aside blockquote caption dd details dialog div dl dt fieldset figcaption figure footer form h1 h2 h3 h4 h5 h6 header hgroup hr li main menu nav ol p pre section summary table tbody td tfoot th thead tr ul'.split(' '))
+  const closesP = new Set('address article aside blockquote center dd details dialog div dl dt fieldset figcaption figure footer form h1 h2 h3 h4 h5 h6 header hr li main nav ol p pre section summary table ul'.split(' '))
+  const blocks = new Set([...closesP, 'caption', 'hgroup', 'menu', 'tbody', 'td', 'tfoot', 'th', 'thead', 'tr'])
   const opaque = new Set(['script', 'style', 'textarea', 'title', 'iframe', 'xmp', 'plaintext', 'noscript', 'noembed', 'datalist', 'noframes'])
   const excluded = new Set(['td', 'th', 'pre'])
-  return { voidTags, blocks, opaque, excluded }
+  return { voidTags, blocks, closesP, opaque, excluded }
 }
 
 let tags: ReturnType<typeof createTagSets> | undefined
@@ -56,6 +57,9 @@ function render(source: string, root: Element, rules: Map<string, GroupedList>, 
   }
 
   function content(el: Element, emphasis = '', paragraphs = false): string {
+    // A generated list would close its paragraph and escape the parent's filters.
+    if (el.name === 'p')
+      return source.slice(el.body, el.close)
     let at = el.body
     let result = ''
     let run = ''
@@ -233,7 +237,7 @@ export function createGrouping(overrides: Record<string, SourceOverride | Groupe
 }
 
 function scanner(rules: Map<string, GroupedList>, ranges?: [number, number][], filterLabel?: FilterLabel) {
-  const { voidTags, opaque } = tags ??= createTagSets()
+  const { voidTags, opaque, closesP } = tags ??= createTagSets()
   let source = ''
   let cursor = 0
   let quote = 0
@@ -244,6 +248,7 @@ function scanner(rules: Map<string, GroupedList>, ranges?: [number, number][], f
   let text = ''
   let raw = ''
   let blocked = 0
+  let paragraph = false
   let cell = false
   const tables: boolean[] = []
   let root = ''
@@ -356,8 +361,12 @@ function scanner(rules: Map<string, GroupedList>, ranges?: [number, number][], f
         cell = !close && !single && name !== 'tr'
       if (name === 'pre' && !single)
         blocked = Math.max(0, blocked + (close ? -1 : 1))
+      if (name === 'p')
+        paragraph = !close && !single
+      else if (paragraph && !close && closesP.has(name))
+        paragraph = false
       if (!root) {
-        if (blocked || cell || close || single || !rules.has(name))
+        if (blocked || cell || close || single || (paragraph && name !== 'p') || !rules.has(name))
           continue
         output += source.slice(0, start)
         source = source.slice(start)

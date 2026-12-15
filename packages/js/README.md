@@ -411,6 +411,7 @@ Explicit child overrides also take precedence. Other plugins see the mapped elem
 Each label must contain only inline content and have at least one body.
 If a group fails these rules or contains unlisted direct children, the whole container keeps its original rendering.
 The preset also skips table cells and preformatted text.
+Inline containers inside paragraphs keep their original markup. An HTML list would close the paragraph early.
 
 Streams hold a candidate until its closing tag. Containers over 1 MiB or reaching 64 open elements keep the default rendering.
 A single markup token over 1 MiB disables grouping for the rest of the input.
