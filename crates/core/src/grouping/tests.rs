@@ -16,6 +16,28 @@ fn plugins_receive_original_html_even_for_unrelated_selectors() {
 }
 
 #[test]
+fn removing_emphasis_cannot_create_tags_or_entities() {
+  for (label, expected) in [
+    ("List<<strong>T</strong>>", r"- **List\<T>**: Value"),
+    ("&am<b>p;</b>", r"- **\&amp;**: Value"),
+    ("A&col<b>on;</b>", r"- **A\&colon;**: Value"),
+  ] {
+    let html = format!("<dl><dt>{label}</dt><dd>Value</dd></dl>");
+    let groups = GroupedLists::definition_list();
+    let result = groups.convert(&html, Default::default(), OutputFormat::Markdown);
+    assert_eq!(result.markdown, expected);
+    let mut stream =
+      GroupedLists::definition_list().stream(Default::default(), OutputFormat::Markdown);
+    let mut text = String::new();
+    for byte in html.as_bytes().chunks(1) {
+      text += &stream.process_chunk(std::str::from_utf8(byte).unwrap());
+    }
+    text += &stream.finish();
+    assert_eq!(text, expected);
+  }
+}
+
+#[test]
 fn ignores_script_punctuation() {
   let html = "<dl><dt>A<script>:</script></dt><dd>B</dd></dl>";
   let result =

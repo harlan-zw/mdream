@@ -326,8 +326,10 @@ impl Render<'_> {
         && style(&child.name) == emphasis
         && self.attrs(child).is_empty()
       {
-        // Only flatten bare wrappers.
+        // Keep text nodes separate so adjacent fragments cannot form a tag or entity.
+        run.push_str("<span>");
         run.push_str(&self.content(child, emphasis, false));
+        run.push_str("</span>");
       } else if child.children.is_empty() {
         run.push_str(self.original(child));
       } else {
@@ -350,25 +352,28 @@ impl Render<'_> {
     result
   }
 
-  fn visible(&self, el: &Element, text: &mut String) {
+  fn visible(&self, el: &Element, text: &mut String, decoded: &mut String) {
+    fn append(text: &mut String, raw: &str, decoded: &mut String) {
+      if crate::entities::decode_html_entities_into(raw, false, false, decoded) {
+        text.push_str(decoded);
+      } else {
+        text.push_str(raw);
+      }
+    }
     let mut at = el.body;
     for child in &el.children {
-      text.push_str(&self.source[at..child.start]);
+      append(text, &self.source[at..child.start], decoded);
       if !matches!(child.name.as_str(), "script" | "style") && child.close > child.body {
-        self.visible(child, text);
+        self.visible(child, text, decoded);
       }
       at = child.end;
     }
-    text.push_str(&self.source[at..el.close]);
+    append(text, &self.source[at..el.close], decoded);
   }
 
   fn separator(&self, label: &Element, sep: &str) -> String {
     let mut text = String::new();
-    self.visible(label, &mut text);
-    let mut decoded = String::new();
-    if crate::entities::decode_html_entities_into(&text, false, false, &mut decoded) {
-      text = decoded;
-    }
+    self.visible(label, &mut text, &mut String::new());
     let suffix = sep.trim_end();
     let join = if text.trim_end().ends_with(suffix) {
       &sep[suffix.len()..]

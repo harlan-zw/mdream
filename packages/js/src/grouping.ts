@@ -74,9 +74,9 @@ function render(source: string, root: Element, rules: Map<string, GroupedList>):
         const nested = list(child, rules.get(child.name)!)
         run += nested ?? (block ? wrap('p', original(child)) : original(child))
       }
-      // Only flatten bare wrappers.
+      // Keep text nodes separate so adjacent fragments cannot form a tag or entity.
       else if (emphasis && style(child.name) === emphasis && child.body === child.start + child.name.length + 2) {
-        run += content(child, emphasis)
+        run += wrap('span', content(child, emphasis))
       }
       else if (child.children.length) {
         run += source.slice(child.start, child.body) + content(child, emphasis) + source.slice(child.close, child.end)
@@ -97,14 +97,14 @@ function render(source: string, root: Element, rules: Map<string, GroupedList>):
     let at = el.body
     let text = ''
     for (const child of el.children) {
-      text += source.slice(at, child.start)
+      text += decodeHTMLEntities(source.slice(at, child.start))
       // Test visibility separately so Markdown delimiters never become part of the suffix.
       if (child.name !== 'script' && child.name !== 'style' && child.close > child.body) {
         text += visible(child)
       }
       at = child.end
     }
-    return text + source.slice(at, el.close)
+    return text + decodeHTMLEntities(source.slice(at, el.close))
   }
 
   function list(el: Element, rule: GroupedList): string | undefined {
@@ -141,7 +141,7 @@ function render(source: string, root: Element, rules: Map<string, GroupedList>):
           if (!block) {
             const sep = target.joinSingle
             const suffix = sep.trimEnd()
-            const join = decodeHTMLEntities(visible(label)).trimEnd().endsWith(suffix) ? sep.slice(suffix.length) : sep
+            const join = visible(label).trimEnd().endsWith(suffix) ? sep.slice(suffix.length) : sep
             value = join.replaceAll('&', '&amp;').replaceAll('<', '&lt;') + value
           }
           item += body.body - body.start > body.name.length + 2 ? mapped(body, block ? 'div' : 'span', value) : value

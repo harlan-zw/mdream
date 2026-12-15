@@ -24,6 +24,9 @@ const javadoc = `<dl class="notes">
 </dl>`
 const examples = [
   [simple, '- **HTML**: Language'],
+  ['<dl><dt>List<<strong>T</strong>></dt><dd>Value</dd></dl>', '- **List\\<T>**: Value'],
+  ['<dl><dt>&am<b>p;</b></dt><dd>Value</dd></dl>', '- **\\&amp;**: Value'],
+  ['<dl><dt>A&col<b>on;</b></dt><dd>Value</dd></dl>', '- **A\\&colon;**: Value'],
   ['<dl><dt>A<script>:</script></dt><dd>B</dd></dl>', '- **A**: B'],
   ['<dl><dt>A:<style>x</style></dt><dd>B</dd></dl>', '- **A:** B'],
   ...['<!-->', '<!--->', '<!-- note --!>'].map(comment => [
