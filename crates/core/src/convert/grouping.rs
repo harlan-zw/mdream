@@ -1,7 +1,58 @@
 //! Defer renderer events only for a matching container. The parser continues
 //! to own raw text, attributes, omitted end tags and stream boundaries.
 use super::*;
-use crate::types::{GroupChild, GroupedList};
+
+/// Each group starts with a label and contains one or more body elements.
+#[derive(Debug, Clone)]
+pub struct GroupedList {
+  pub ordered: bool,
+  pub group_by: String,
+  pub tag_overrides: Vec<GroupChild>,
+}
+
+/// The target tag applies only inside its group.
+#[derive(Debug, Clone)]
+pub struct GroupChild {
+  pub name: String,
+  pub target: String,
+  /// Join a lone inline value to the label instead of nesting a bullet.
+  pub join_single: Option<String>,
+}
+
+impl GroupedList {
+  /// The Node and WASM bridges share a flat array of strings to avoid binding a nested map.
+  /// After the list type and label come source/target pairs. An empty target introduces a li separator.
+  #[doc(hidden)]
+  pub fn from_binding(fields: Vec<String>) -> Option<Self> {
+    let mut fields = fields.into_iter();
+    let ordered = match fields.next()?.as_str() {
+      "ol" => true,
+      "ul" => false,
+      _ => return None,
+    };
+    let group_by = fields.next()?;
+    let mut tag_overrides = Vec::with_capacity(fields.len() / 2);
+    while let Some(name) = fields.next() {
+      let mut target = fields.next()?;
+      let join_single = if target.is_empty() {
+        target.push_str("li");
+        Some(fields.next()?)
+      } else {
+        None
+      };
+      tag_overrides.push(GroupChild {
+        name,
+        target,
+        join_single,
+      });
+    }
+    Some(Self {
+      ordered,
+      group_by,
+      tag_overrides,
+    })
+  }
+}
 
 #[derive(Default)]
 pub(super) struct Groups {
@@ -54,10 +105,11 @@ impl Groups {
   }
 
   fn rule(&self, tag: &ElementNode) -> Option<&GroupedList> {
+    let name = tag.name();
     self
       .rules
       .iter()
-      .find(|(key, _)| key == tag.name())
+      .find(|(key, _)| key == name)
       .map(|(_, rule)| rule)
   }
 
@@ -234,11 +286,29 @@ impl GroupedLists {
     }
     let consumed = state.process_html(html);
     state.finalize(&html[consumed..]);
-    let items = state
+    let mut items = state
       .groups
       .take()
       .and_then(|g| g.items)
       .unwrap_or_default();
+    // Use line ranges before get_markdown removes fragment link wrappers.
+    // The splitter also trims leading whitespace. Scan the sorted boundaries once.
+    if !items.is_empty() {
+      let text = state.buffer.trim_start();
+      let offset = state.buffer.len() - text.len();
+      let mut breaks = text.match_indices('\n').peekable();
+      let mut line = 0;
+      let mut line_at = |position| {
+        while breaks.next_if(|(i, _)| i + offset < position).is_some() {
+          line += 1;
+        }
+        line
+      };
+      for (start, end) in &mut items {
+        *start = line_at(*start);
+        *end = line_at(*end) + 1;
+      }
+    }
     let markdown = state.get_markdown();
     crate::splitter::split_items(&markdown, opts, &items)
   }
@@ -428,11 +498,12 @@ impl ConvertState {
       .iter_mut()
       .filter(|p| matches!(p, Part::Element(..)))
       .peekable();
+    let label = get_tag_id(&rule.child(&rule.group_by).unwrap().target).unwrap();
+    let mut text = String::new();
     while let Some(Part::Element(_, title, _)) = rows.next() {
       let before = self.buffer.len();
       self.group_tag(TAG_LI);
-      let label = get_tag_id(&rule.child(&rule.group_by).unwrap().target).unwrap();
-      let mut text = String::new();
+      text.clear();
       if let Some(Part::Text(last, ..)) = title.last_mut() {
         last.truncate(last.trim_end().len());
       }

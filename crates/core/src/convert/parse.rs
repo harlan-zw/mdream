@@ -760,6 +760,7 @@ impl ConvertState {
     text_buffer: &mut String,
     completes_text_node: bool,
   ) {
+    #[cfg(feature = "grouped")]
     if !MARKDOWN_ONLY_EDGE
       && self.groups.is_some()
       && self.group_text(text_buffer, completes_text_node)
@@ -1564,6 +1565,7 @@ impl ConvertState {
     tag.collapses_inner_white_space = h_collapses;
     tag.spacing = h_spacing;
 
+    #[cfg(feature = "grouped")]
     if !MARKDOWN_ONLY_EDGE
       && self.groups.as_ref().is_some_and(|g| g.accepts(tag_id))
       && self.group_open(self_closing)
@@ -1575,6 +1577,7 @@ impl ConvertState {
         skip: false,
       };
     }
+    #[cfg(feature = "grouped")]
     let tag = &mut self.stack[idx];
     let mut skip_node = false;
     let mut filter_excluded = false;
@@ -1920,6 +1923,7 @@ impl ConvertState {
       return;
     }
 
+    #[cfg(feature = "grouped")]
     if !MARKDOWN_ONLY_EDGE && self.groups.is_some() && self.group_close() {
       return;
     }

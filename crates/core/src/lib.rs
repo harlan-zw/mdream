@@ -10,15 +10,15 @@ pub mod types;
 pub(crate) mod url;
 
 use convert::ConvertState;
-pub use convert::grouping::GroupedLists;
+#[cfg(feature = "grouped")]
+pub use convert::grouping::{GroupChild, GroupedList, GroupedLists};
 
 // Re-export the public option/config types at the crate root so `use mdream::*`
 // pulls in everything needed to call `html_to_markdown` without reaching into
 // the `types` module.
 pub use types::{
-  CleanConfig, ExtractionConfig, FilterConfig, FrontmatterConfig, GroupChild, GroupedList,
-  HtmlToMarkdownOptions, IsolateMainConfig, MdreamResult, OutputFormat, PluginConfig,
-  TagOverrideConfig, TailwindConfig,
+  CleanConfig, ExtractionConfig, FilterConfig, FrontmatterConfig, HtmlToMarkdownOptions,
+  IsolateMainConfig, MdreamResult, OutputFormat, PluginConfig, TagOverrideConfig, TailwindConfig,
 };
 
 // `consts` is private. `get_tag_id` is its one public item: it resolves a tag

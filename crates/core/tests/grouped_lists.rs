@@ -1,4 +1,4 @@
-#![cfg(feature = "markdown")]
+#![cfg(feature = "grouped")]
 use mdream::{GroupedLists, OutputFormat, html_to_markdown};
 
 #[test]
@@ -61,4 +61,37 @@ fn keeps_oversize_items_whole() {
       .collect::<Vec<_>>(),
     ["- **Parameters:**\n  - A\n  - B", "- **X**: Y"]
   );
+}
+
+#[test]
+fn split_keeps_rows_after_trimming_and_fragment_cleanup() {
+  use mdream::{CleanConfig, HtmlToMarkdownOptions, splitter::SplitterOptions};
+  for prefix in [
+    "<br>".repeat(25),
+    r##"<a href="#unknown-fragment-with-a-long-name">Intro</a>"##.to_string(),
+  ] {
+    let html =
+      format!("{prefix}<dl><dt>Parameters:</dt><dd>foo</dd><dd>bar</dd><dt>X</dt><dd>Y</dd></dl>");
+    let chunks = GroupedLists::definition_list().split(
+      &html,
+      HtmlToMarkdownOptions {
+        clean: Some(CleanConfig {
+          fragments: true,
+          ..Default::default()
+        }),
+        ..Default::default()
+      },
+      &SplitterOptions {
+        chunk_size: 10,
+        chunk_overlap: 3,
+        ..Default::default()
+      },
+    );
+    let content: Vec<_> = chunks.iter().map(|c| c.content.as_str()).collect();
+    assert!(
+      content.contains(&"- **Parameters:**\n  - foo\n  - bar"),
+      "{content:?}"
+    );
+    assert!(content.contains(&"- **X**: Y"), "{content:?}");
+  }
 }

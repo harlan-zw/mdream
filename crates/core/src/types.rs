@@ -639,58 +639,6 @@ pub struct TagOverrideConfig {
   pub alias_tag_id: Option<u8>,
 }
 
-/// Each group starts with a label and contains one or more body elements.
-#[derive(Debug, Clone)]
-pub struct GroupedList {
-  pub ordered: bool,
-  pub group_by: String,
-  pub tag_overrides: Vec<GroupChild>,
-}
-
-/// The target tag applies only inside its group.
-#[derive(Debug, Clone)]
-pub struct GroupChild {
-  pub name: String,
-  pub target: String,
-  /// Join a lone inline value to the label instead of nesting a bullet.
-  pub join_single: Option<String>,
-}
-
-impl GroupedList {
-  /// The Node and WASM bridges share a flat array of strings to avoid binding a nested map.
-  /// After the list type and label come source/target pairs. An empty target introduces a li separator.
-  #[doc(hidden)]
-  pub fn from_binding(fields: Vec<String>) -> Option<Self> {
-    let mut fields = fields.into_iter();
-    let ordered = match fields.next()?.as_str() {
-      "ol" => true,
-      "ul" => false,
-      _ => return None,
-    };
-    let group_by = fields.next()?;
-    let mut tag_overrides = Vec::with_capacity(fields.len() / 2);
-    while let Some(name) = fields.next() {
-      let mut target = fields.next()?;
-      let join_single = if target.is_empty() {
-        target.push_str("li");
-        Some(fields.next()?)
-      } else {
-        None
-      };
-      tag_overrides.push(GroupChild {
-        name,
-        target,
-        join_single,
-      });
-    }
-    Some(Self {
-      ordered,
-      group_by,
-      tag_overrides,
-    })
-  }
-}
-
 impl TagOverrideConfig {
   /// Create an override that aliases this tag to a built-in tag by name.
   ///

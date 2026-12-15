@@ -44,6 +44,7 @@ macro_rules! plain_text {
   };
 }
 
+#[cfg(feature = "grouped")]
 pub(crate) mod grouping;
 mod html_output;
 mod output;
@@ -1409,6 +1410,7 @@ pub struct ConvertState {
   /// tag_id -> index into `tag_overrides`; `NO_OVERRIDE` means no key. Boxed:
   /// held inline it costs the override-free path more than the scan it replaces.
   override_idx: Option<Box<[u8; MAX_TAG_ID]>>,
+  #[cfg(feature = "grouped")]
   groups: Option<Box<grouping::Groups>>,
 }
 
@@ -1570,6 +1572,7 @@ impl ConvertState {
       override_fast_ok: false,
       li_slot_free: true,
       override_idx: None,
+      #[cfg(feature = "grouped")]
       groups: None,
       attrs_force_all: false,
       attr_extra_mask: ATTR_NONE,
@@ -3228,6 +3231,7 @@ impl ConvertState {
         self.complete_text_node(&mut buf);
       }
     }
+    #[cfg(feature = "grouped")]
     if !MARKDOWN_ONLY_EDGE && self.groups.is_some() {
       self.abort_group();
     }

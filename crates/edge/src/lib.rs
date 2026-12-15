@@ -133,19 +133,37 @@ fn parse_clean(v: &JsValue) -> Option<mdream::types::CleanConfig> {
 
 // ── Options parsing ──
 
-fn parse_options(
-  options: &JsValue,
-) -> (
-  mdream::types::HtmlToMarkdownOptions,
-  mdream::types::OutputFormat,
-  mdream::GroupedLists,
-) {
+struct Conversion {
+  options: mdream::HtmlToMarkdownOptions,
+  format: mdream::OutputFormat,
+  #[cfg(feature = "full")]
+  groups: mdream::GroupedLists,
+}
+
+impl Conversion {
+  fn convert(self, html: &str) -> mdream::MdreamResult {
+    #[cfg(feature = "full")]
+    return self.groups.convert(html, self.options, self.format);
+    #[cfg(not(feature = "full"))]
+    mdream::html_to_format_result(html, self.options, self.format)
+  }
+
+  fn stream(self) -> mdream::MarkdownStreamProcessor {
+    #[cfg(feature = "full")]
+    return self.groups.stream(self.options, self.format);
+    #[cfg(not(feature = "full"))]
+    mdream::MarkdownStreamProcessor::new_with_format(self.options, self.format)
+  }
+}
+
+fn parse_options(options: &JsValue) -> Conversion {
   if options.is_undefined() || options.is_null() {
-    return (
-      mdream::types::HtmlToMarkdownOptions::default(),
-      mdream::types::OutputFormat::Markdown,
-      Default::default(),
-    );
+    return Conversion {
+      options: Default::default(),
+      format: mdream::OutputFormat::Markdown,
+      #[cfg(feature = "full")]
+      groups: Default::default(),
+    };
   }
 
   let origin = as_string(&get_prop(options, "origin"));
@@ -161,33 +179,18 @@ fn parse_options(
 }
 
 #[cfg(not(feature = "full"))]
-fn parse_conversion_options(
-  origin: Option<String>,
-  _: &JsValue,
-) -> (
-  mdream::types::HtmlToMarkdownOptions,
-  mdream::types::OutputFormat,
-  mdream::GroupedLists,
-) {
-  (
-    mdream::types::HtmlToMarkdownOptions {
+fn parse_conversion_options(origin: Option<String>, _: &JsValue) -> Conversion {
+  Conversion {
+    options: mdream::HtmlToMarkdownOptions {
       origin,
       ..Default::default()
     },
-    mdream::types::OutputFormat::Markdown,
-    Default::default(),
-  )
+    format: mdream::OutputFormat::Markdown,
+  }
 }
 
 #[cfg(feature = "full")]
-fn parse_conversion_options(
-  origin: Option<String>,
-  options: &JsValue,
-) -> (
-  mdream::types::HtmlToMarkdownOptions,
-  mdream::types::OutputFormat,
-  mdream::GroupedLists,
-) {
+fn parse_conversion_options(origin: Option<String>, options: &JsValue) -> Conversion {
   let clean = parse_clean(&get_prop(options, "clean"));
 
   let mut groups = mdream::GroupedLists::default();
@@ -216,7 +219,11 @@ fn parse_conversion_options(
     // Not exposed through the bindings yet: the JS engine has no equivalent cap.
     max_node_bytes: 0,
   };
-  (core_options, format, groups)
+  Conversion {
+    options: core_options,
+    format,
+    groups,
+  }
 }
 
 #[cfg(feature = "full")]
@@ -324,8 +331,8 @@ fn parse_plugins(p: &JsValue, groups: &mut mdream::GroupedLists) -> mdream::type
 
 #[wasm_bindgen(js_name = "htmlToMarkdown")]
 pub fn html_to_markdown(html: &str, options: JsValue) -> String {
-  let (opts, format, groups) = parse_options(&options);
-  groups.convert(html, opts, format).markdown
+  let conversion = parse_options(&options);
+  conversion.convert(html).markdown
 }
 
 /// Bytes in, string out: skips the transcode (~14% of a convert) for a
@@ -334,24 +341,20 @@ pub fn html_to_markdown(html: &str, options: JsValue) -> String {
 /// the bytes are already in hand.
 #[wasm_bindgen(js_name = "htmlToMarkdownBytes")]
 pub fn html_to_markdown_bytes(html: &[u8], options: JsValue) -> String {
-  let (opts, format, groups) = parse_options(&options);
+  let conversion = parse_options(&options);
   let html = html.strip_prefix(&[0xEF, 0xBB, 0xBF]).unwrap_or(html);
   // Valid input costs one strict pass; only invalid bytes pay the lossy
   // chunker, which replaces each maximal invalid subsequence with U+FFFD.
   match std::str::from_utf8(html) {
-    Ok(text) => groups.convert(text, opts, format).markdown,
-    Err(_) => {
-      groups
-        .convert(&String::from_utf8_lossy(html), opts, format)
-        .markdown
-    }
+    Ok(text) => conversion.convert(text).markdown,
+    Err(_) => conversion.convert(&String::from_utf8_lossy(html)).markdown,
   }
 }
 
 #[wasm_bindgen(js_name = "htmlToMarkdownResult")]
 pub fn html_to_markdown_result(html: &str, options: JsValue) -> JsValue {
-  let (opts, format, groups) = parse_options(&options);
-  let result = groups.convert(html, opts, format);
+  let conversion = parse_options(&options);
+  let result = conversion.convert(html);
 
   let obj = js_sys::Object::new();
   js_sys::Reflect::set(&obj, &"markdown".into(), &result.markdown.into()).unwrap_or_default();
@@ -407,9 +410,9 @@ pub struct MarkdownStream {
 impl MarkdownStream {
   #[wasm_bindgen(constructor)]
   pub fn new(options: JsValue) -> Self {
-    let (opts, format, groups) = parse_options(&options);
+    let conversion = parse_options(&options);
     Self {
-      inner: groups.stream(opts, format),
+      inner: conversion.stream(),
       tail: Vec::new(),
       at_start: true,
     }
