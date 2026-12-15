@@ -12,6 +12,12 @@ while large documents convert.
 
 ## Install
 
+Install the released package from PyPI.
+
+```sh
+python -m pip install mdream
+```
+
 Build from the source checkout with [maturin](https://www.maturin.rs/).
 Activate a virtual environment first.
 
