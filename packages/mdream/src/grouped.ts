@@ -16,7 +16,9 @@ function prepare({ tagOverrides, ...options }: GroupedOptions) {
     ? resolveOptions({ minimal: true, filter: options.filter }).napiOpts.plugins?.filter
     : options.filter || undefined
   const selectors = [...filter?.include ?? [], ...filter?.exclude ?? [], ...Object.keys(options.extraction ?? {})]
-  const filterLabel = filter && ((html: string) => convert(html, { filter }))
+  // A visible separator already belongs to the included subtree.
+  const inherited = filter?.processChildren === false ? filter : { exclude: filter?.exclude }
+  const filterLabel = filter && ((html: string) => convert(html, { filter: inherited }))
   const prepared = prepareGroups<TagOverride>(tagOverrides, selectors, undefined, filterLabel)
   return {
     feed: options.format && options.format !== 'markdown' ? undefined : prepared.feed,

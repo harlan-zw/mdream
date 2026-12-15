@@ -79,6 +79,13 @@ impl GroupedLists {
     let plugins = options.plugins.as_ref();
     let filter = plugins.and_then(|p| p.filter.as_ref());
     groups.filter = filter.cloned();
+    // A visible separator already belongs to the included subtree. Checking
+    // an isolated child against an ancestor selector would drop its text.
+    if let Some(probe) = &mut groups.filter
+      && probe.process_children != Some(false)
+    {
+      probe.include = None;
+    }
     let selectors = filter
       .and_then(|f| f.include.as_ref())
       .into_iter()

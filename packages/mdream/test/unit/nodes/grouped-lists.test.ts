@@ -46,6 +46,15 @@ async function* bytes(html: string) {
 }
 
 describe.each(engines)('grouped lists $name', ({ engine }) => {
+  it.each(['<dl class="keep">', '<section class="keep"><dl>'])('inherits inclusion from %s when checking punctuation', async (start) => {
+    const html = `${start}<dt>A<span>:</span></dt><dd>B</dd><dt>C<span class="omit">:</span></dt><dd>D</dd></dl>${start.startsWith('<section') ? '</section>' : ''}`
+    const opts = { plugins: { ...options.plugins, filter: { include: ['.keep'], exclude: ['.omit'] } } }
+    const expected = '- **A:** B\n- **C**: D'
+    expect(engine.htmlToMarkdown(html, opts)).toBe(expected)
+    const chunks = engine.streamHtmlToMarkdown(ReadableStream.from(bytes(html)), opts)
+    expect((await Array.fromAsync(chunks)).join('')).toBe(expected)
+  })
+
   it.each(['<em>A:</em>', '<a href="/ref">A:</a>'])('keeps the separator in a visible formatted label %s', (label) => {
     const html = `<dl><dt>${label}</dt><dd>B</dd></dl>`
     expect(engine.htmlToMarkdown(html, { plugins: { ...options.plugins, filter } })).toBe(engine.htmlToMarkdown(html, options))

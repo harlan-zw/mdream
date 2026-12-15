@@ -5,6 +5,21 @@ use crate::{
 use std::collections::HashMap;
 
 #[test]
+fn inherits_label_inclusion_and_respects_exclusions() {
+  let html = r#"<dl class="keep"><dt>A<span>:</span></dt><dd>B</dd><dt>C<span class="omit">:</span></dt><dd>D</dd></dl>"#;
+  let opts = HtmlToMarkdownOptions::default().with_plugins(PluginConfig {
+    filter: Some(FilterConfig {
+      include: Some(vec![".keep".into()]),
+      exclude: Some(vec![".omit".into()]),
+      ..Default::default()
+    }),
+    ..Default::default()
+  });
+  let result = GroupedLists::definition_list().convert(html, opts, OutputFormat::Markdown);
+  assert_eq!(result.markdown, "- **A:** B\n- **C**: D");
+}
+
+#[test]
 fn visible_formatted_label_keeps_its_separator() {
   let html = "<dl><dt><em>A:</em></dt><dd>B</dd></dl>";
   let opts = HtmlToMarkdownOptions::default().with_plugins(PluginConfig {

@@ -105,7 +105,7 @@ export function filterPlugin(options: {
   }
 
   return createPlugin({
-    sourceSelectors: () => [...includeSelectors, ...excludeSelectors].map(item => item.selector),
+    sourceFilter: { includeSelectors, excludeSelectors, processChildren, filterPlugin },
     excludesOverflowSubtree: excludesSubtree,
 
     // Handle include/exclude filtering for elements and text nodes
