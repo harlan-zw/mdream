@@ -615,10 +615,21 @@ const definitionList = {
 - `joinSingle` removes a lone item wrapper. Inline content follows the label without repeating a trailing separator. Blocks keep their indentation.
 - For FAQs, use `section: { as: 'ul', groupBy: 'h3', tagOverrides: { h3: 'strong', p: 'p' } }`.
 
-If a selector names a source or generated tag, that group keeps its original rendering.
-This keeps filters and extraction on the original HTML.
-For FAQ headings with `minimal: true`, set `isolateMain: false` to let grouping replace the headings.
-Explicit child overrides also take precedence. Other plugins see the mapped elements.
+If you enable `minimal`, `filter`, `extraction`, `isolateMain`, `frontmatter` or `tailwind`, the converter skips grouping.
+Plugins receive the original HTML. Ordinary tag overrides still apply.
+To combine filtering and grouping, filter the HTML in your application first.
+Then use the grouped converter without plugins, or pass the filtered HTML to the standalone helper.
+
+```ts
+import { createHtmlGrouper, definitionList } from 'mdream/grouped'
+
+const feed = createHtmlGrouper(definitionList)
+const listHtml = feed(filteredHtml, true)
+```
+
+Use one helper per document. For streams, call `feed(chunk)` for each chunk and finish with `feed('', true)`.
+
+Explicit child overrides take precedence over grouping.
 Each label must contain only inline content and have at least one body.
 If a group fails these rules or contains unlisted direct children, the whole container keeps its original rendering.
 The preset also skips table cells and preformatted text.
@@ -640,10 +651,6 @@ const markdown = await htmlToMarkdown(feed('<dl><dt>Since:</dt><dd>1.2</dd></dl>
 
 Create one `feed` per document. For streams, pass each `feed(chunk)` to `stream.processChunk`.
 Pass `feed('', true)` to `stream.processChunk` before calling `stream.finish()`.
-If you use filters or extraction, pass their selectors as the second argument to `createHtmlGrouper`.
-For `isolateMain`, include `'head,main,header,footer,h1,h2,h3,h4,h5,h6'` in that array.
-This preserves the tags that mark the start and end of the main content.
-
 ### Minimal Preset
 
 The `minimal` preset enables the following plugins together:

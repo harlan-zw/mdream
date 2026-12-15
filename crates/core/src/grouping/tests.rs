@@ -5,50 +5,22 @@ use crate::{
 use std::collections::HashMap;
 
 #[test]
-fn inherits_label_inclusion_and_respects_exclusions() {
-  let html = r#"<dl class="keep"><dt>A<span>:</span></dt><dd>B</dd><dt>C<span class="omit">:</span></dt><dd>D</dd></dl>"#;
+fn plugins_receive_original_html_even_for_unrelated_selectors() {
+  let html = "<dl><dt>A</dt><dd>B</dd></dl>";
   let opts = HtmlToMarkdownOptions::default().with_plugins(PluginConfig {
-    filter: Some(FilterConfig {
-      include: Some(vec![".keep".into()]),
-      exclude: Some(vec![".omit".into()]),
-      ..Default::default()
-    }),
+    filter: Some(FilterConfig::exclude(&[".omit"])),
     ..Default::default()
   });
-  let result = GroupedLists::definition_list().convert(html, opts, OutputFormat::Markdown);
-  assert_eq!(result.markdown, "- **A:** B\n- **C**: D");
+  let result = GroupedLists::definition_list().convert(html, opts.clone(), OutputFormat::Markdown);
+  assert_eq!(result.markdown, html_to_markdown(html, opts));
 }
 
 #[test]
-fn visible_formatted_label_keeps_its_separator() {
-  let html = "<dl><dt><em>A:</em></dt><dd>B</dd></dl>";
-  let opts = HtmlToMarkdownOptions::default().with_plugins(PluginConfig {
-    filter: Some(FilterConfig::exclude(&[".skip"])),
-    ..Default::default()
-  });
-  let grouped = |opts| {
-    GroupedLists::definition_list()
-      .convert(html, opts, OutputFormat::Markdown)
-      .markdown
-  };
-  assert_eq!(grouped(opts), grouped(Default::default()));
-}
-
-#[test]
-fn ignores_discarded_punctuation() {
-  for child in [
-    "<span hidden>:</span>",
-    "<small class='skip'>:</small>",
-    "<script>:</script>",
-  ] {
-    let html = format!("<dl><dt>A{child}</dt><dd>B</dd></dl>");
-    let opts = HtmlToMarkdownOptions::default().with_plugins(PluginConfig {
-      filter: Some(FilterConfig::exclude(&[".skip"])),
-      ..Default::default()
-    });
-    let result = GroupedLists::definition_list().convert(&html, opts, OutputFormat::Markdown);
-    assert_eq!(result.markdown, "- **A**: B", "{child}");
-  }
+fn ignores_script_punctuation() {
+  let html = "<dl><dt>A<script>:</script></dt><dd>B</dd></dl>";
+  let result =
+    GroupedLists::definition_list().convert(html, Default::default(), OutputFormat::Markdown);
+  assert_eq!(result.markdown, "- **A**: B");
 }
 
 #[test]
@@ -94,7 +66,8 @@ fn inline_groups_cannot_close_excluded_paragraphs() {
     ..Default::default()
   });
   let html = r#"<p class="private"><template><div></div></template><span><b>Name</b><i>Secret</i></span></p><span><b>Public</b><i>Visible</i></span>"#;
-  let expected = "- **Public**\n  - Visible";
+  let expected = html_to_markdown(html, opts.clone());
+  assert!(!expected.contains("Secret"));
   assert_eq!(
     groups()
       .convert(html, opts.clone(), OutputFormat::Markdown)
@@ -152,15 +125,10 @@ fn grouped_labels_keep_source_selection() {
 }
 
 #[test]
-fn comments_and_hidden_terms_keep_stream_parity() {
-  let opts = HtmlToMarkdownOptions::default().with_plugins(PluginConfig {
-    filter: Some(FilterConfig::exclude(&[r#"a[title="a,dl.x"]"#])),
-    ..Default::default()
-  });
+fn comments_keep_stream_parity() {
+  let opts = HtmlToMarkdownOptions::default();
   for comment in ["<!-->", "<!--->", "<!-- note --!>"] {
-    let html = format!(
-      "<dl><dt>A<strong hidden>secret</strong></dt><dd>B</dd>{comment}<dt>C:</dt><dd>D</dd><!-- end --></dl>"
-    );
+    let html = format!("<dl><dt>A</dt><dd>B</dd>{comment}<dt>C:</dt><dd>D</dd><!-- end --></dl>");
     let expected = "- **A**: B\n- **C:** D";
     let result =
       GroupedLists::definition_list().convert(&html, opts.clone(), OutputFormat::Markdown);
@@ -173,6 +141,41 @@ fn comments_and_hidden_terms_keep_stream_parity() {
     output += &stream.finish();
     assert_eq!(output, expected);
   }
+}
+
+#[test]
+fn nested_custom_list_does_not_absorb_following_text() {
+  let mut groups = GroupedLists::definition_list();
+  groups.insert(
+    "pairs".into(),
+    GroupedList {
+      ordered: false,
+      group_by: "key".into(),
+      tag_overrides: HashMap::from([
+        (
+          "key".into(),
+          GroupChild {
+            target: "em".into(),
+            join_single: None,
+          },
+        ),
+        (
+          "value".into(),
+          GroupChild {
+            target: "li".into(),
+            join_single: Some(": ".into()),
+          },
+        ),
+      ]),
+    },
+  );
+  let html =
+    "<dl><dt>Outer</dt><dd>Before<pairs><key>X</key><value>Y</value></pairs>After</dd></dl>";
+  let output = groups.convert(html, Default::default(), OutputFormat::Markdown);
+  assert_eq!(
+    output.markdown,
+    "- **Outer**\n\n  Before\n  - *X*: Y\n\n  After"
+  );
 }
 
 #[test]

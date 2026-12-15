@@ -1,7 +1,5 @@
 //! Group only opted-in containers. Hold source until validation succeeds so
 //! that a late invalid child can fall back without rolling back the renderer.
-use crate::selector::{ParsedSelectorList, parse_css_selector_list};
-use crate::types::ParsedSelector;
 use crate::{HtmlToMarkdownOptions, MarkdownStreamProcessor, MdreamResult, OutputFormat};
 use std::collections::HashMap;
 
@@ -70,52 +68,20 @@ impl GroupedLists {
     if format != OutputFormat::default() {
       return None;
     }
-    let groups = self.0.as_mut()?;
-    let entries = options
-      .plugins
-      .as_ref()
-      .and_then(|p| p.tag_overrides.as_ref());
-    // A selector on a source tag must see that element before any remapping.
     let plugins = options.plugins.as_ref();
-    let filter = plugins.and_then(|p| p.filter.as_ref());
-    groups.filter = filter.cloned();
-    // A visible separator already belongs to the included subtree. Checking
-    // an isolated child against an ancestor selector would drop its text.
-    if let Some(probe) = &mut groups.filter
-      && probe.process_children != Some(false)
-    {
-      probe.include = None;
+    if plugins.is_some_and(|p| {
+      p.filter.is_some()
+        || p.extraction.is_some()
+        || p.isolate_main.is_some()
+        || p.frontmatter.is_some()
+        || p.tailwind.is_some()
+    }) {
+      return None;
     }
-    let selectors = filter
-      .and_then(|f| f.include.as_ref())
-      .into_iter()
-      .flatten()
-      .chain(
-        filter
-          .and_then(|f| f.exclude.as_ref())
-          .into_iter()
-          .flatten(),
-      )
-      .chain(
-        plugins
-          .and_then(|p| p.extraction.as_ref())
-          .into_iter()
-          .flat_map(|e| &e.selectors),
-      )
-      .map(String::as_str)
-      .chain(
-        plugins
-          .and_then(|p| p.isolate_main.as_ref())
-          .map(|_| "head,main,header,footer,h1,h2,h3,h4,h5,h6"),
-      );
+    let groups = self.0.as_mut()?;
+    let entries = plugins.and_then(|p| p.tag_overrides.as_ref());
     groups.rules.retain(|name, group| {
       group.valid()
-        && !selectors.clone().any(|s| match parse_css_selector_list(s) {
-          ParsedSelectorList::Single(part) => group.selected(name, &part),
-          ParsedSelectorList::Multiple(parts) => {
-            parts.iter().any(|part| group.selected(name, part))
-          }
-        })
         && !entries.is_some_and(|entries| {
           entries
             .iter()
@@ -129,7 +95,7 @@ impl GroupedLists {
     }
   }
 
-  /// Convert with scoped grouping. Other formats retain ordinary tag handling.
+  /// Convert with scoped grouping. Plugins and other formats keep the source structure.
   pub fn convert(
     self,
     html: &str,
@@ -205,28 +171,6 @@ impl GroupedStream {
 }
 
 impl GroupedList {
-  fn selected(&self, container: &str, selector: &ParsedSelector) -> bool {
-    let changed = |tag: &str| {
-      tag == container
-        || self.tag_overrides.contains_key(tag)
-        || matches!(tag, "li" | "ul")
-        || (self.ordered && tag == "ol")
-        || self.tag_overrides.values().any(|child| {
-          child.target == tag
-            || (child.join_single.is_some() && matches!(tag, "p" | "span" | "div"))
-        })
-    };
-    match selector {
-      ParsedSelector::Tag(tag) => {
-        changed(tag) || style(tag) == style(&self.tag_overrides[&self.group_by].target)
-      }
-      ParsedSelector::Compound(parts) => parts
-        .iter()
-        .any(|part| matches!(part, ParsedSelector::Tag(tag) if changed(tag))),
-      _ => false,
-    }
-  }
-
   fn valid(&self) -> bool {
     self.tag_overrides.contains_key(&self.group_by)
       && self.tag_overrides.iter().all(|(key, rule)| {
@@ -326,22 +270,22 @@ fn closes_paragraph(name: &str) -> bool {
   )
 }
 
-fn inline(el: &Element) -> bool {
-  !closes_paragraph(&el.name)
-    && !matches!(
-      el.name.as_str(),
-      "caption" | "hgroup" | "menu" | "tbody" | "td" | "tfoot" | "th" | "thead" | "tr"
-    )
-    && el.children.iter().all(inline)
-}
-
 struct Render<'a> {
   source: &'a str,
   rules: &'a Rules,
-  filter: Option<&'a crate::FilterConfig>,
 }
 
 impl Render<'_> {
+  fn inline(&self, el: &Element) -> bool {
+    !self.rules.contains_key(&el.name)
+      && !closes_paragraph(&el.name)
+      && !matches!(
+        el.name.as_str(),
+        "caption" | "hgroup" | "menu" | "tbody" | "td" | "tfoot" | "th" | "thead" | "tr"
+      )
+      && el.children.iter().all(|child| self.inline(child))
+  }
+
   fn attrs(&self, el: &Element) -> &str {
     &self.source[el.start + 1 + el.name.len()..el.body - 1]
   }
@@ -351,7 +295,7 @@ impl Render<'_> {
   }
 
   fn content(&self, el: &Element, emphasis: &str, paragraphs: bool) -> String {
-    // A generated list would close its paragraph and escape the parent's filters.
+    // A generated list would close its paragraph.
     if el.name == "p" {
       return self.source[el.body..el.close].to_owned();
     }
@@ -361,7 +305,7 @@ impl Render<'_> {
     for child in &el.children {
       run.push_str(&self.source[at..child.start]);
       at = child.end;
-      let block = paragraphs && !inline(child);
+      let block = paragraphs && !self.inline(child);
       if block {
         if !run.trim().is_empty() {
           result.push_str(&format!("<p>{}</p>", run.trim()));
@@ -382,7 +326,7 @@ impl Render<'_> {
         && style(&child.name) == emphasis
         && self.attrs(child).is_empty()
       {
-        // Only flatten bare wrappers. Filters need the original tag and attributes.
+        // Only flatten bare wrappers.
         run.push_str(&self.content(child, emphasis, false));
       } else if child.children.is_empty() {
         run.push_str(self.original(child));
@@ -406,25 +350,11 @@ impl Render<'_> {
     result
   }
 
-  fn label_child_visible(&self, child: &Element) -> bool {
-    if matches!(child.name.as_str(), "script" | "style") || child.body == child.close {
-      return false;
-    }
-    let Some(filter) = self.filter else {
-      return true;
-    };
-    let options = HtmlToMarkdownOptions::default().with_plugins(crate::PluginConfig {
-      filter: Some(filter.clone()),
-      ..Default::default()
-    });
-    !crate::html_to_format(self.original(child), options, OutputFormat::default()).is_empty()
-  }
-
   fn visible(&self, el: &Element, text: &mut String) {
     let mut at = el.body;
     for child in &el.children {
       text.push_str(&self.source[at..child.start]);
-      if self.label_child_visible(child) {
+      if !matches!(child.name.as_str(), "script" | "style") && child.close > child.body {
         self.visible(child, text);
       }
       at = child.end;
@@ -469,7 +399,7 @@ impl Render<'_> {
     let mut i = 0;
     while i < parts.len() {
       let label = parts[i];
-      if label.name != rule.group_by || !label.children.iter().all(inline) {
+      if label.name != rule.group_by || !label.children.iter().all(|child| self.inline(child)) {
         return None;
       }
       i += 1;
@@ -493,7 +423,7 @@ impl Render<'_> {
         if i == first + 1
           && let Some(sep) = &child.join_single
         {
-          let block = !body.children.iter().all(inline);
+          let block = !body.children.iter().all(|child| self.inline(child));
           let attrs = self.attrs(body);
           let wrapper = if block { "div" } else { "span" };
           if !attrs.is_empty() {
@@ -541,7 +471,6 @@ enum Attribute {
 #[derive(Default)]
 pub(crate) struct Grouping {
   rules: Rules,
-  filter: Option<crate::FilterConfig>,
   source: String,
   cursor: usize,
   scanned: usize,
@@ -831,7 +760,6 @@ impl Grouping {
         let render = Render {
           source,
           rules: &self.rules,
-          filter: self.filter.as_ref(),
         };
         match render.list(&el, &self.rules[&self.root]) {
           Some(list) => output.push_str(&list),

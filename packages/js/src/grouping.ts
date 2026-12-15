@@ -1,7 +1,6 @@
 import type { GroupedList } from './grouped-list'
 import type { TagOverride } from './types'
 import { checkGroup } from './grouped-list'
-import { findAttributeEnd } from './libs/query-selector'
 import { decodeHTMLEntities } from './utils'
 
 // Keep source offsets until the closing tag. A late invalid child must undo
@@ -33,32 +32,27 @@ function style(name: string) {
   return name === 'b' ? 'strong' : name === 'i' ? 'em' : name
 }
 
-function inline(element: Element): boolean {
-  return !tags!.blocks.has(element.name) && element.children.every(inline)
-}
-
 function wrap(tag: string, body: string) {
   return `<${tag}>${body}</${tag}>`
 }
 
-type FilterLabel = (html: string) => string
-
-// Main-content isolation needs to see these tags before any remapping.
-export const isolationBoundaries = 'head,main,header,footer,h1,h2,h3,h4,h5,h6'
-
-function render(source: string, root: Element, rules: Map<string, GroupedList>, filterLabel?: FilterLabel): string {
+function render(source: string, root: Element, rules: Map<string, GroupedList>): string {
   function mapped(el: Element, tag: string, value: string) {
     const attrs = source.slice(el.start + 1 + el.name.length, el.body - 1)
     return `<${tag}${attrs}>${value}</${tag}>`
   }
 
   const { excluded, opaque } = tags!
+  function inline(element: Element): boolean {
+    return !rules.has(element.name) && !tags!.blocks.has(element.name) && element.children.every(inline)
+  }
+
   function original(el: Element) {
     return source.slice(el.start, el.end)
   }
 
   function content(el: Element, emphasis = '', paragraphs = false): string {
-    // A generated list would close its paragraph and escape the parent's filters.
+    // A generated list would close its paragraph.
     if (el.name === 'p')
       return source.slice(el.body, el.close)
     let at = el.body
@@ -80,7 +74,7 @@ function render(source: string, root: Element, rules: Map<string, GroupedList>, 
         const nested = list(child, rules.get(child.name)!)
         run += nested ?? (block ? wrap('p', original(child)) : original(child))
       }
-      // Only flatten bare wrappers. Filters need the original tag and attributes.
+      // Only flatten bare wrappers.
       else if (emphasis && style(child.name) === emphasis && child.body === child.start + child.name.length + 2) {
         run += content(child, emphasis)
       }
@@ -105,8 +99,7 @@ function render(source: string, root: Element, rules: Map<string, GroupedList>, 
     for (const child of el.children) {
       text += source.slice(at, child.start)
       // Test visibility separately so Markdown delimiters never become part of the suffix.
-      if (child.name !== 'script' && child.name !== 'style' && child.close > child.body
-        && (!filterLabel || filterLabel(original(child)))) {
+      if (child.name !== 'script' && child.name !== 'style' && child.close > child.body) {
         text += visible(child)
       }
       at = child.end
@@ -171,73 +164,35 @@ function render(source: string, root: Element, rules: Map<string, GroupedList>, 
   return list(root, rules.get(root.name)!) ?? source
 }
 
-// Only built-in filters and extraction declare selectors. Custom hooks see mapped nodes.
-function selectsChangedTag(selector: string, name: string, rule: GroupedList) {
-  let start = 0
-  for (let i = 0; i <= selector.length; i++) {
-    if (selector[i] === '[') {
-      const end = findAttributeEnd(selector, i)
-      i = end < 0 ? selector.length - 1 : end
-    }
-    else if (i === selector.length || selector[i] === ',') {
-      const part = selector.slice(start, i).trim()
-      const tag = part.split(/[.#[\]]/, 1)[0]!
-      if (tag === name || Object.hasOwn(rule.tagOverrides, tag)
-        || tag === rule.as || tag === 'li' || tag === 'ul'
-        || Object.values(rule.tagOverrides).some(target => typeof target === 'string'
-          ? tag === target
-          : tag === 'p' || tag === 'span' || tag === 'div')
-        || style(part) === style(rule.tagOverrides[rule.groupBy] as string)) {
-        return true
-      }
-      start = i + 1
-    }
-  }
-  return false
-}
-
-// A streaming lexical pass runs only for grouped overrides. It checks nested
-// labels with built-in filters and leaves body text for the normal converter.
 export type Overrides = Record<string, TagOverride | GroupedList | string>
 
-interface SourceOverride { enter?: string, exit?: string }
+/** Group HTML after any application filtering. Flush the last chunk with feed('', true). */
+export function createHtmlGrouper(overrides: Overrides) {
+  return prepareGroups<TagOverride>(overrides, true).feed ?? ((html: string) => html)
+}
 
-export function prepareGroups<T extends SourceOverride>(
+export function prepareGroups<T extends { enter?: string, exit?: string }>(
   overrides: Record<string, T | GroupedList | string> = {},
-  selectors: string[],
+  enabled: boolean,
   ranges?: [number, number][],
-  filterLabel?: FilterLabel,
 ) {
-  const ordinary: Record<string, string | T> = Object.create(null)
-  for (const [name, rule] of Object.entries(overrides)) {
-    if (typeof rule === 'string' || !('groupBy' in rule))
-      ordinary[name] = rule
-  }
-  return {
-    feed: createGrouping(overrides, selectors, ranges, filterLabel),
-    tagOverrides: Object.keys(ordinary).length ? ordinary : undefined,
-  }
-}
-
-export function createGrouping(overrides: Record<string, SourceOverride | GroupedList | string>, selectors: string[], ranges?: [number, number][], filterLabel?: FilterLabel) {
   let rules: Map<string, GroupedList> | undefined
+  let ordinary: Record<string, string | T> | undefined
   for (const [name, rule] of Object.entries(overrides)) {
-    if (!rule || typeof rule === 'string' || !('groupBy' in rule))
-      continue
-    checkGroup(rule)
-    // Filters and extraction must see the original elements, including absent tags.
-    if (selectors.some(selector => selectsChangedTag(selector, name, rule)))
-      continue
-    if (!Object.keys(rule.tagOverrides).some(child => Object.hasOwn(overrides, child)))
-      (rules ??= new Map()).set(name, rule)
+    if (typeof rule === 'string' || !('groupBy' in rule)) {
+      ordinary ??= Object.create(null) as Record<string, string | T>
+      ordinary[name] = rule
+    }
+    else if (enabled) {
+      checkGroup(rule)
+      if (!Object.keys(rule.tagOverrides).some(child => Object.hasOwn(overrides, child)))
+        (rules ??= new Map()).set(name, rule)
+    }
   }
-  if (!rules)
-    return
-
-  return scanner(rules, ranges, filterLabel)
+  return { feed: rules && scanner(rules, ranges), tagOverrides: ordinary }
 }
 
-function scanner(rules: Map<string, GroupedList>, ranges?: [number, number][], filterLabel?: FilterLabel) {
+function scanner(rules: Map<string, GroupedList>, ranges?: [number, number][]) {
   const { voidTags, opaque, closesP, paragraphScopes } = tags ??= createTagSets()
   let source = ''
   let cursor = 0
@@ -246,7 +201,7 @@ function scanner(rules: Map<string, GroupedList>, ranges?: [number, number][], f
   let unquoted = false
   let scanned = 0
   let passthrough = false
-  let text = ''
+  let held = ''
   let raw = ''
   let blocked = 0
   let paragraph = false
@@ -298,14 +253,8 @@ function scanner(rules: Map<string, GroupedList>, ranges?: [number, number][], f
   function feed(data: string, final = false) {
     if (passthrough)
       return data
-    // Delay flattening a long run of partial text chunks until the next tag.
-    if (!final && root && !invalid && cursor === source.length && !data.includes('<') && source.length + text.length + data.length < maxBytes) {
-      text += data
-      return ''
-    }
-    cursor += text.length
-    source += text + data
-    text = ''
+    // Scan only the unfinished token and the new input. Element offsets include held markup.
+    source += data
     let output = ''
     while (cursor < source.length) {
       const start = source.indexOf('<', cursor)
@@ -337,8 +286,8 @@ function scanner(rules: Map<string, GroupedList>, ranges?: [number, number][], f
       if (scopes.length + tables.length >= 64 || (end < 0 ? source.length : end) - start > maxBytes
         || (end - start > maxBytes / 3 && encoder.encode(source.slice(start, end)).length > maxBytes)) {
         passthrough = true
-        const rest = output + source
-        source = ''
+        const rest = output + held + source
+        held = source = ''
         stack.length = 0
         return rest
       }
@@ -389,10 +338,11 @@ function scanner(rules: Map<string, GroupedList>, ranges?: [number, number][], f
         root = name
         invalid = false
       }
-      const offset = cursor - (end - start)
+      const position = held.length + cursor
+      const offset = position - (end - start)
       if (name === root && !single)
         depth += close ? -1 : 1
-      if (stack.length >= 64 || cursor > maxBytes)
+      if (stack.length >= 64 || position > maxBytes)
         invalid = true
       if (!invalid) {
         let parent = stack.at(-1)
@@ -415,11 +365,11 @@ function scanner(rules: Map<string, GroupedList>, ranges?: [number, number][], f
           }
           else {
             parent.close = offset
-            parent.end = cursor
+            parent.end = position
             stack.pop()
             if (!depth) {
-              const html = source.slice(0, cursor)
-              const mapped = encoder.encode(html).length <= maxBytes ? render(html, parent, rules, filterLabel) : html
+              const html = held + source.slice(0, cursor)
+              const mapped = encoder.encode(html).length <= maxBytes ? render(html, parent, rules) : html
               if (ranges && mapped !== html)
                 ranges.push([output.length, output.length + mapped.length])
               output += mapped
@@ -427,7 +377,7 @@ function scanner(rules: Map<string, GroupedList>, ranges?: [number, number][], f
           }
         }
         else {
-          const element: Element = { name, start: offset, body: cursor, close: cursor, end: cursor, children: [] }
+          const element: Element = { name, start: offset, body: position, close: position, end: position, children: [] }
           parent?.children.push(element)
           if (!single)
             stack.push(element)
@@ -435,7 +385,8 @@ function scanner(rules: Map<string, GroupedList>, ranges?: [number, number][], f
       }
       if (!depth) {
         if (invalid)
-          output += source.slice(0, cursor)
+          output += held + source.slice(0, cursor)
+        held = ''
         source = source.slice(cursor)
         cursor = 0
         root = ''
@@ -443,15 +394,19 @@ function scanner(rules: Map<string, GroupedList>, ranges?: [number, number][], f
       }
     }
     if (final)
-      return output + source
-    if (root && source.length > maxBytes)
+      return output + held + source
+    if (root && held.length + source.length > maxBytes)
       invalid = true
-    if (!root || invalid) {
-      output += source.slice(0, cursor)
-      source = source.slice(cursor)
-      scanned = Math.max(0, scanned - cursor)
-      cursor = 0
+    if (root && !invalid) {
+      held += source.slice(0, cursor)
     }
+    else {
+      output += held + source.slice(0, cursor)
+      held = ''
+    }
+    source = source.slice(cursor)
+    scanned = Math.max(0, scanned - cursor)
+    cursor = 0
     return output
   }
   return feed

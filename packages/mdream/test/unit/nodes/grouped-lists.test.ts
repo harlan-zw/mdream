@@ -49,26 +49,22 @@ async function* bytes(html: string) {
 }
 
 describe.each(engines)('grouped lists $name', ({ engine }) => {
-  it.each(['<dl class="keep">', '<section class="keep"><dl>'])('inherits inclusion from %s when checking punctuation', async (start) => {
-    const html = `${start}<dt>A<span>:</span></dt><dd>B</dd><dt>C<span class="omit">:</span></dt><dd>D</dd></dl>${start.startsWith('<section') ? '</section>' : ''}`
-    const opts = { plugins: { ...options.plugins, filter: { include: ['.keep'], exclude: ['.omit'] } } }
-    const expected = '- **A:** B\n- **C**: D'
-    expect(engine.htmlToMarkdown(html, opts)).toBe(expected)
-    const chunks = engine.streamHtmlToMarkdown(ReadableStream.from(bytes(html)), opts)
-    expect((await Array.fromAsync(chunks)).join('')).toBe(expected)
-  })
-
-  it.each(['<em>A:</em>', '<a href="/ref">A:</a>'])('keeps the separator in a visible formatted label %s', (label) => {
-    const html = `<dl><dt>${label}</dt><dd>B</dd></dl>`
-    expect(engine.htmlToMarkdown(html, { plugins: { ...options.plugins, filter } })).toBe(engine.htmlToMarkdown(html, options))
-  })
-
-  it.each(['<span hidden>:</span>', '<small class="skip">:</small>'])('ignores excluded punctuation in %s', async (child) => {
-    const html = `<dl><dt>A${child}</dt><dd>B</dd></dl>`
+  it('passes original HTML to plugins even for unrelated selectors', async () => {
+    const html = `<main>${simple}</main>`
+    const expected = engine.htmlToMarkdown(html, { plugins: { filter } })
     const opts = { plugins: { ...options.plugins, filter } }
-    expect(engine.htmlToMarkdown(html, opts)).toBe('- **A**: B')
-    const chunks = engine.streamHtmlToMarkdown(ReadableStream.from(bytes(html)), opts)
-    expect((await Array.fromAsync(chunks)).join('')).toBe('- **A**: B')
+    expect(engine.htmlToMarkdown(html, opts)).toBe(expected)
+    const stream = engine.streamHtmlToMarkdown(ReadableStream.from(bytes(html)), opts)
+    expect((await Array.fromAsync(stream)).join('')).toBe(expected)
+  })
+
+  it.each([filteredLabel, '<dl class="skip"><dt>A</dt><dd>secret</dd></dl>', '<dl><dt>X</dt><dd class="omit">secret</dd><dd>public</dd></dl>'])('keeps filtered content out of %s', async (html) => {
+    const expected = engine.htmlToMarkdown(html, { plugins: { filter } })
+    expect(expected).not.toMatch(/secret|private|hidden/)
+    const opts = { plugins: { ...options.plugins, filter } }
+    expect(engine.htmlToMarkdown(html, opts)).toBe(expected)
+    const stream = engine.streamHtmlToMarkdown(ReadableStream.from(bytes(html)), opts)
+    expect((await Array.fromAsync(stream)).join('')).toBe(expected)
   })
 
   it.each(examples)('groups %s across arbitrary byte boundaries', async (html, expected) => {
@@ -107,6 +103,16 @@ describe.each(engines)('grouped lists $name', ({ engine }) => {
     })).toBe('1. *Why?*\n\n   First.\n\n   Second.\n\n### Outside')
   })
 
+  it('keeps text after a nested custom list outside its final item', async () => {
+    const pairs = { as: 'ul', groupBy: 'key', tagOverrides: { key: 'em', value: { as: 'li', joinSingle: ': ' } } } as const
+    const html = '<dl><dt>Outer</dt><dd>Before<pairs><key>X</key><value>Y</value></pairs>After</dd></dl>'
+    const opts = { plugins: { tagOverrides: { dl, pairs } } }
+    const expected = '- **Outer**\n\n  Before\n  - *X*: Y\n\n  After'
+    expect(engine.htmlToMarkdown(html, opts)).toBe(expected)
+    const stream = engine.streamHtmlToMarkdown(ReadableStream.from(bytes(html)), opts)
+    expect((await Array.fromAsync(stream)).join('')).toBe(expected)
+  })
+
   it('preserves headings needed for main content isolation', async () => {
     const html = `<p>Before</p>${faq}<footer>After</footer>`
     const expected = engine.htmlToMarkdown(html, { plugins: { isolateMain: true } })
@@ -115,7 +121,7 @@ describe.each(engines)('grouped lists $name', ({ engine }) => {
     expect(engine.htmlToMarkdown(html, opts)).toBe(expected)
     const stream = engine.streamHtmlToMarkdown(ReadableStream.from(bytes(html)), opts)
     expect((await Array.fromAsync(stream)).join('')).toBe(expected)
-    expect(engine.htmlToMarkdown(`<main>${simple}</main>`, { plugins: { ...options.plugins, isolateMain: true } })).toBe('- **HTML**: Language')
+    expect(engine.htmlToMarkdown(`<main>${simple}</main>`, { plugins: { ...options.plugins, isolateMain: true } })).toBe(engine.htmlToMarkdown(simple))
   })
 
   it('respects explicit overrides', () => {
@@ -134,7 +140,7 @@ it('preserves the FAQ boundary in both minimal presets', () => {
   expect(expected).toContain('Why?')
   expect(node.htmlToMarkdown(faq, { minimal: true, tagOverrides: faqRules })).toBe(expected)
   expect(groupedJs(faq, { ...withMinimalPreset(), tagOverrides: faqRules })).toBe(expected)
-  expect(node.htmlToMarkdown(faq, { minimal: true, isolateMain: false, tagOverrides: faqRules })).toContain('1. *Why?*')
+  expect(node.htmlToMarkdown(faq, { minimal: true, isolateMain: false, tagOverrides: faqRules })).toBe(native.htmlToMarkdown(faq, { minimal: true, isolateMain: false }))
 })
 
 it('retains the native byte stream BOM policy', async () => {
@@ -157,17 +163,23 @@ it('applies minimal exclusions before remapping containers or children', async (
   expect(node.htmlToMarkdown(html, { ...opts, filter: false })).toContain('Hidden')
 })
 
+it('groups separately after the application filters the HTML', () => {
+  const filtered = '<dl><dt>Name</dt><dd>public</dd></dl>'
+  for (const create of [node.createHtmlGrouper, createHtmlGrouper]) {
+    const feed = create(definitionList)
+    const html = feed(filtered.slice(0, 10)) + feed(filtered.slice(10)) + feed('', true)
+    expect(native.htmlToMarkdown(html)).toBe('- **Name**: public')
+  }
+  expect(node.htmlToMarkdown(simple, { filter: false, tagOverrides: definitionList })).toBe('- **HTML**: Language')
+})
+
 it('prepares a serialized preset for the unchanged WASM one-shot and streaming bindings', async () => {
   await wasm.default({ module_or_path: readFileSync(new URL('../../../wasm/mdream_edge_bg.wasm', import.meta.url)) })
   const tagOverrides = JSON.parse(JSON.stringify(definitionList))
-  const isolate = createHtmlGrouper(faqRules, ['head,main,header,footer,h1,h2,h3,h4,h5,h6'])
-  expect(wasm.htmlToMarkdown(isolate(faq, true), { isolateMain: true })).toBe(wasm.htmlToMarkdown(faq, { isolateMain: true }))
-  for (const [html, expected] of [...examples, [filteredLabel, '- **Label text**: value'] as const]) {
-    const opts = html === filteredLabel ? { filter } : {}
-    const prepare = () => createHtmlGrouper(tagOverrides, opts.filter?.exclude)
-    expect(wasm.htmlToMarkdown(prepare()(html, true), opts)).toBe(expected)
-    const stream = new wasm.MarkdownStream(opts)
-    const feed = prepare()
+  for (const [html, expected] of examples) {
+    const feed = createHtmlGrouper(tagOverrides)
+    expect(wasm.htmlToMarkdown(createHtmlGrouper(tagOverrides)(html, true))).toBe(expected)
+    const stream = new wasm.MarkdownStream({})
     let result = ''
     for (const char of html)
       result += stream.processChunk(feed(char))
@@ -215,7 +227,8 @@ describe.each(engines)('group boundaries $name', ({ engine }) => {
     const span = { as: 'ul', groupBy: 'b', tagOverrides: { b: 'strong', i: 'li' } } as const
     const html = `<p class="private">${boundary}<span><b>Name</b><i>Secret</i></span></p><span><b>Public</b><i>Visible</i></span>`
     const opts = { plugins: { tagOverrides: { span }, filter: { exclude: ['.private'] } } }
-    const expected = '- **Public**\n  - Visible'
+    const expected = engine.htmlToMarkdown(html, { plugins: { filter: opts.plugins.filter } })
+    expect(expected).not.toContain('Secret')
     expect(engine.htmlToMarkdown(html, opts)).toBe(expected)
     const stream = engine.streamHtmlToMarkdown(ReadableStream.from(bytes(html)), opts)
     expect((await Array.fromAsync(stream)).join('')).toBe(expected)
@@ -234,65 +247,14 @@ describe.each(engines)('group boundaries $name', ({ engine }) => {
     expect((await Array.fromAsync(chunks)).join('')).toBe(expected)
   })
 
-  it('keeps filterable attributes on the container and definitions', () => {
-    const html = '<dl class="skip"><dt>A</dt><dd>secret</dd></dl><dl><dt>X</dt><dd class="skip">hidden</dd><dd>public</dd></dl>'
-    const result = engine.htmlToMarkdown(html, { plugins: { ...options.plugins, filter: { exclude: ['.skip'] } } })
-    expect(result).toBe('- **X**\n  - public')
-  })
-
-  it('preserves source names for filters and extraction', async () => {
-    const opts = { plugins: { filter: { exclude: ['dd'] } } }
-    const expected = engine.htmlToMarkdown(simple, opts)
-    const grouped = { plugins: { ...options.plugins, ...opts.plugins } }
-    expect(engine.htmlToMarkdown(simple, grouped)).toBe(expected)
-    const stream = engine.streamHtmlToMarkdown(ReadableStream.from(bytes(simple)), grouped)
-    expect((await Array.fromAsync(stream)).join('')).toBe(expected)
+  it('extracts the original elements by class', () => {
+    const html = '<dl><dt class="term">Name</dt><dd>Definition</dd></dl>'
     const terms: string[] = []
-    engine.htmlToMarkdown(simple, { plugins: { ...options.plugins, extraction: {
-      dt: node => terms.push(node.textContent),
+    const output = engine.htmlToMarkdown(html, { plugins: { ...options.plugins, extraction: {
+      '.term': node => terms.push(node.tagName),
     } } })
-    expect(terms).toEqual(['HTML'])
-  })
-
-  it('keeps commas in selector attributes', () => {
-    const filter = { exclude: ['a[title="a,dl.x"]'] }
-    expect(engine.htmlToMarkdown(simple, { plugins: { ...options.plugins, filter } })).toBe('- **HTML**: Language')
-  })
-
-  it.each(['ul', 'li', 'strong', 'strong.test', 'span', 'div', 'p'])('does not select generated %s elements', async (tag) => {
-    const html = '<dl><dt class="test">A</dt><dd class="test">value</dd><dt>B</dt><dd class="test">text<ol><li>nested</li></ol></dd></dl>'
-    const filter = { include: [tag] }
-    const expected = engine.htmlToMarkdown(html, { plugins: { filter } })
-    const opts = { plugins: { ...options.plugins, filter } }
-    expect(engine.htmlToMarkdown(html, opts)).toBe(expected)
-    const stream = engine.streamHtmlToMarkdown(ReadableStream.from(bytes(html)), opts)
-    expect((await Array.fromAsync(stream)).join('')).toBe(expected)
-    const values: string[] = []
-    engine.htmlToMarkdown(simple, { plugins: { ...options.plugins, extraction: {
-      [tag]: node => values.push(node.textContent),
-    } } })
-    expect(values).toEqual([])
-  })
-
-  it.each(['b', 'p[title="["], b', 'p[title="\'"], b'])('keeps bare nested emphasis visible to %s', async (selector) => {
-    const html = '<dl><dt>Label <b>secret</b></dt><dd>body</dd></dl>'
-    const opts = { plugins: { ...options.plugins, filter: { exclude: [selector] } } }
-    expect(engine.htmlToMarkdown(html, opts)).not.toContain('secret')
-    const chunks = engine.streamHtmlToMarkdown(ReadableStream.from(bytes(html)), opts)
-    expect((await Array.fromAsync(chunks)).join('')).not.toContain('secret')
-    const values: string[] = []
-    engine.htmlToMarkdown(html, { plugins: { ...options.plugins, extraction: {
-      [selector]: node => values.push(node.textContent),
-    } } })
-    expect(values).toEqual(['secret'])
-  })
-
-  it('filters nested emphasis before rendering the label', async () => {
-    const opts = { plugins: { ...options.plugins, filter } }
-    const expected = '- **Label text**: value'
-    expect(engine.htmlToMarkdown(filteredLabel, opts)).toBe(expected)
-    const stream = engine.streamHtmlToMarkdown(ReadableStream.from(bytes(filteredLabel)), opts)
-    expect((await Array.fromAsync(stream)).join('')).toBe(expected)
+    expect(output).toBe(engine.htmlToMarkdown(html))
+    expect(terms).toEqual(['dt'])
   })
 
   it('falls back on a large group and resumes with the next container', async () => {

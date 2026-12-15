@@ -404,10 +404,21 @@ const definitionList = {
 - `joinSingle` removes a lone item wrapper. Inline content follows the label without repeating a trailing separator. Blocks keep their indentation.
 - For FAQs, use `section: { as: 'ul', groupBy: 'h3', tagOverrides: { h3: 'strong', p: 'p' } }`.
 
-If a selector names a source or generated tag, that group keeps its original rendering.
-This keeps filters and extraction on the original HTML.
-When main content isolation needs a tag such as `h3`, the converter keeps the original heading.
-Explicit child overrides also take precedence. Other plugins see the mapped elements.
+If you supply plugins, including the minimal preset, the converter skips grouping.
+Plugins receive the original HTML. Ordinary tag overrides still apply.
+To combine filtering and grouping, filter the HTML in your application first.
+Then use the grouped converter without plugins, or pass the filtered HTML to the standalone helper.
+
+```ts
+import { createHtmlGrouper, definitionList } from '@mdream/js/grouped'
+
+const feed = createHtmlGrouper(definitionList)
+const listHtml = feed(filteredHtml, true)
+```
+
+Use one helper per document. For streams, call `feed(chunk)` for each chunk and finish with `feed('', true)`.
+
+Explicit child overrides take precedence over grouping.
 Each label must contain only inline content and have at least one body.
 If a group fails these rules or contains unlisted direct children, the whole container keeps its original rendering.
 The preset also skips table cells and preformatted text.

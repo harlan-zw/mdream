@@ -41,8 +41,7 @@ function createIsolateMainHooks(): TransformPlugin {
   let firstHeaderElement: ElementNode | null = null
   let afterFooter = false
 
-  const hooks = {
-    isolatesMain: true,
+  return createPlugin({
     beforeNodeProcess(event: any) {
       const { node } = event
 
@@ -180,6 +179,5 @@ function createIsolateMainHooks(): TransformPlugin {
 
       // Include this node
     },
-  }
-  return createPlugin(hooks)
+  })
 }

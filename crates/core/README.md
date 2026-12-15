@@ -68,6 +68,8 @@ The default keeps the HTML wrappers.
 One inline definition follows its term. Multiple definitions become nested bullets.
 A missing definition, consecutive terms, a block term or an unexpected direct child preserves the original list.
 The adapter skips table cells and preformatted text. Explicit child overrides win.
+If you configure plugins besides tag overrides, the converter skips grouping.
+To combine filtering and grouping, filter HTML in your application before calling the grouped converter without plugins.
 Streams hold a complete candidate up to 1 MiB and fall back at 64 open elements.
 A single markup token over 1 MiB disables grouping for the rest of the input.
 

@@ -1,31 +1,22 @@
 import type { GroupedList } from '../../js/src/grouped-list'
 import type { MdreamOptions, TagOverride } from './index.js'
 import { groupedStream } from '../../js/src/grouped-stream'
-import { isolationBoundaries, prepareGroups } from '../../js/src/grouping'
+import { prepareGroups } from '../../js/src/grouping'
 import { htmlToMarkdown as convert, streamHtmlToMarkdown as stream } from './index.js'
-import { resolveOptions } from './resolve-options.js'
 
 export { definitionList, type GroupedList } from '../../js/src/grouped-list'
+
+export { createHtmlGrouper } from '../../js/src/grouping'
 
 export interface GroupedOptions extends Omit<MdreamOptions, 'tagOverrides'> {
   tagOverrides?: Record<string, TagOverride | GroupedList | string>
 }
 
 function prepare({ tagOverrides, ...options }: GroupedOptions) {
-  const { minimal, isolateMain, filter: configured } = options
-  const plugins = resolveOptions({ minimal, isolateMain, filter: configured }).napiOpts.plugins
-  const filter = plugins?.filter
-  const selectors = [...filter?.include ?? [], ...filter?.exclude ?? [], ...Object.keys(options.extraction ?? {})]
-  if (plugins?.isolateMain)
-    selectors.push(isolationBoundaries)
-  // A visible separator already belongs to the included subtree.
-  const inherited = filter?.processChildren === false ? filter : { exclude: filter?.exclude }
-  const filterLabel = filter && ((html: string) => convert(html, { filter: inherited }))
-  const prepared = prepareGroups<TagOverride>(tagOverrides, selectors, undefined, filterLabel)
-  return {
-    feed: options.format && options.format !== 'markdown' ? undefined : prepared.feed,
-    options: { ...options, tagOverrides: prepared.tagOverrides },
-  }
+  const enabled = (!options.format || options.format === 'markdown') && !options.minimal
+    && !options.filter && !options.isolateMain && !options.extraction && !options.tailwind && !options.frontmatter
+  const prepared = prepareGroups<TagOverride>(tagOverrides, enabled)
+  return { feed: prepared.feed, options: { ...options, tagOverrides: prepared.tagOverrides } }
 }
 
 export function htmlToMarkdown(html: string, options: GroupedOptions = {}): string {
