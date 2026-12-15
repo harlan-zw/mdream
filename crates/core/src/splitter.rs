@@ -168,6 +168,19 @@ fn backtick_fence_ends(s: &str) -> Vec<usize> {
 
 /// Split markdown text into chunks based on headers, HRs, and size limits.
 pub fn split_markdown(markdown: &str, opts: &SplitterOptions) -> Vec<MarkdownChunk> {
+  split_items(
+    markdown,
+    opts,
+    #[cfg(feature = "grouped")]
+    &[],
+  )
+}
+
+pub(crate) fn split_items(
+  markdown: &str,
+  opts: &SplitterOptions,
+  #[cfg(feature = "grouped")] mut items: &[(usize, usize)],
+) -> Vec<MarkdownChunk> {
   assert!(
     opts.chunk_overlap < opts.chunk_size,
     "chunk_overlap must be less than chunk_size"
@@ -300,9 +313,70 @@ pub fn split_markdown(markdown: &str, opts: &SplitterOptions) -> Vec<MarkdownChu
     *line_number += newline_count;
   };
 
+  #[cfg(feature = "grouped")]
+  let mut held_until = 0;
   for i in 0..line_count {
     let line = lines[i];
     let line_pos = line_starts[i];
+    #[cfg(feature = "grouped")]
+    {
+      if i < held_until {
+        continue;
+      }
+      if let Some(&(start, end)) = items.first()
+        && start == i
+      {
+        items = &items[1..];
+        held_until = end;
+        let item_end = line_starts.get(end).copied().unwrap_or(markdown.len());
+        if item_end.saturating_sub(last_chunk_end_position) > opts.chunk_size {
+          if line_pos > last_chunk_end_position {
+            flush_chunk(
+              &mut chunks,
+              &mut last_chunk_end_position,
+              &mut last_split_position,
+              &mut line_number,
+              &mut current_chunk_code_language,
+              &header_hierarchy,
+              line_pos,
+              false,
+              opts.strip_headers,
+              0,
+            );
+          }
+          if item_end.saturating_sub(line_pos) >= opts.chunk_size {
+            flush_chunk(
+              &mut chunks,
+              &mut last_chunk_end_position,
+              &mut last_split_position,
+              &mut line_number,
+              &mut current_chunk_code_language,
+              &header_hierarchy,
+              item_end,
+              false,
+              opts.strip_headers,
+              0,
+            );
+          }
+        }
+        continue;
+      }
+      if held_until != 0 && line_pos > last_chunk_end_position {
+        flush_chunk(
+          &mut chunks,
+          &mut last_chunk_end_position,
+          &mut last_split_position,
+          &mut line_number,
+          &mut current_chunk_code_language,
+          &header_hierarchy,
+          line_pos,
+          false,
+          opts.strip_headers,
+          0,
+        );
+      }
+      held_until = 0;
+    }
     let is_frontmatter = frontmatter_end_idx >= 0 && (i == 0 || i == frontmatter_end_idx as usize);
 
     // Code block tracking

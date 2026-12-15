@@ -19,7 +19,8 @@ crate-type = [ "cdylib" ]
 default = [ "full" ]
 full = [
   "mdream/text",
-  "mdream/html"
+  "mdream/html",
+  "mdream/grouped"
 ]
 markdown-only = [ "mdream/edge-markdown" ]
 # Test-only: makes `origin: "__mdream_panic_probe__"` panic so the Workers test

@@ -3,7 +3,7 @@ import { __mdreamTakePanicMessage, htmlToMarkdownResult, MarkdownStream as WasmS
 import { resolveOptions } from './resolve-options.js'
 import { convertWasmHtml, pumpWasmStream, WasmMarkdownStream } from './wasm-converter.js'
 
-export type { CleanOptions, ExtractedElement, FrontmatterConfig, MdreamOptions, TagOverride } from './index.js'
+export type { GroupedList } from '../../js/src/grouped-list'
 
 const bindings = { oneShot: htmlToMarkdownResult, Stream: WasmStream, takePanicMessage: __mdreamTakePanicMessage }
 
@@ -25,3 +25,4 @@ export async function* streamHtmlToMarkdown(
     throw new Error('Invalid HTML stream provided')
   yield* pumpWasmStream(htmlStream, bindings, resolveOptions(options))
 }
+export type { CleanOptions, ExtractedElement, FrontmatterConfig, MdreamOptions, TagOverride } from './index.js'

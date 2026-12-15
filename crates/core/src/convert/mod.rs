@@ -44,6 +44,8 @@ macro_rules! plain_text {
   };
 }
 
+#[cfg(feature = "grouped")]
+pub(crate) mod grouping;
 mod html_output;
 mod output;
 mod parse;
@@ -1408,6 +1410,8 @@ pub struct ConvertState {
   /// tag_id -> index into `tag_overrides`; `NO_OVERRIDE` means no key. Boxed:
   /// held inline it costs the override-free path more than the scan it replaces.
   override_idx: Option<Box<[u8; MAX_TAG_ID]>>,
+  #[cfg(feature = "grouped")]
+  groups: Option<Box<grouping::Groups>>,
 }
 
 /// `override_idx` slot for a tag no override key names. Doubles as the
@@ -1568,6 +1572,8 @@ impl ConvertState {
       override_fast_ok: false,
       li_slot_free: true,
       override_idx: None,
+      #[cfg(feature = "grouped")]
+      groups: None,
       attrs_force_all: false,
       attr_extra_mask: ATTR_NONE,
 
@@ -2215,7 +2221,9 @@ impl ConvertState {
         pending.is_builtin,
         i,
         resume.self_closing,
-        pending.carry.budget.overflow,
+        Opening::Source {
+          overflow: pending.carry.budget.overflow,
+        },
       );
       if !result.skip {
         if result.self_closing {
@@ -3225,6 +3233,10 @@ impl ConvertState {
         self.complete_text_node(&mut buf);
       }
     }
+    #[cfg(feature = "grouped")]
+    if !MARKDOWN_ONLY_EDGE && self.groups.is_some() {
+      self.abort_group();
+    }
     while !self.stack.is_empty() {
       self.close_node();
     }
@@ -4068,6 +4080,15 @@ fn keep_two_before(buf: &str, at: usize) -> usize {
 
 // Internal result structs
 // ========================================================================
+
+pub(crate) enum Opening {
+  Source {
+    overflow: bool,
+  },
+  /// Already balanced by the source parser. Replaying must not close a generated wrapper.
+  #[cfg(feature = "grouped")]
+  Replay,
+}
 
 pub(crate) struct OpeningTagResult {
   complete: bool,

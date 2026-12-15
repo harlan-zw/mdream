@@ -9,11 +9,11 @@ import {
 import { convertResult, convertWasm, convertWasmBytes, deliverPluginData } from './convert.js'
 import { resolveOptions } from './resolve-options.js'
 
+export type { GroupedList } from '../../js/src/grouped-list'
 // `mdream/wasm`: the wasm-bindgen build for manual initialization. Await the
 // default export `init()` (or call `initSync()`) before converting. The
 // conversion exports take `MdreamOptions`, the same as the `mdream` entry.
 export type { InitInput, InitOutput, SyncInitInput } from '../wasm/mdream_edge.js'
-export { default, initSync } from '../wasm/mdream_edge.js'
 
 const engine = { oneShot: _htmlToMarkdownResult, bytes: _htmlToMarkdownBytes, Stream: _MarkdownStream }
 
@@ -48,3 +48,4 @@ export class MarkdownStream extends _MarkdownStream {
     return markdown
   }
 }
+export { default, initSync } from '../wasm/mdream_edge.js'
