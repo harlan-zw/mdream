@@ -78,6 +78,7 @@ impl GroupedLists {
     // A selector on a source tag must see that element before any remapping.
     let plugins = options.plugins.as_ref();
     let filter = plugins.and_then(|p| p.filter.as_ref());
+    groups.filter = filter.cloned();
     let selectors = filter
       .and_then(|f| f.include.as_ref())
       .into_iter()
@@ -323,6 +324,7 @@ fn inline(el: &Element) -> bool {
 struct Render<'a> {
   source: &'a str,
   rules: &'a Rules,
+  filter: Option<&'a crate::FilterConfig>,
 }
 
 impl Render<'_> {
@@ -386,11 +388,27 @@ impl Render<'_> {
     result
   }
 
+  fn label_child_visible(&self, child: &Element) -> bool {
+    if matches!(child.name.as_str(), "script" | "style") || child.body == child.close {
+      return false;
+    }
+    let Some(filter) = self.filter else {
+      return true;
+    };
+    let options = HtmlToMarkdownOptions::default().with_plugins(crate::PluginConfig {
+      filter: Some(filter.clone()),
+      ..Default::default()
+    });
+    !crate::html_to_format(self.original(child), options, OutputFormat::default()).is_empty()
+  }
+
   fn visible(&self, el: &Element, text: &mut String) {
     let mut at = el.body;
     for child in &el.children {
       text.push_str(&self.source[at..child.start]);
-      self.visible(child, text);
+      if self.label_child_visible(child) {
+        self.visible(child, text);
+      }
       at = child.end;
     }
     text.push_str(&self.source[at..el.close]);
@@ -505,6 +523,7 @@ enum Attribute {
 #[derive(Default)]
 pub(crate) struct Grouping {
   rules: Rules,
+  filter: Option<crate::FilterConfig>,
   source: String,
   cursor: usize,
   scanned: usize,
@@ -760,6 +779,7 @@ impl Grouping {
         let render = Render {
           source,
           rules: &self.rules,
+          filter: self.filter.as_ref(),
         };
         match render.list(&el, &self.rules[&self.root]) {
           Some(list) => output.push_str(&list),

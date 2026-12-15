@@ -39,7 +39,9 @@ function wrap(tag: string, body: string) {
   return `<${tag}>${body}</${tag}>`
 }
 
-function render(source: string, root: Element, rules: Map<string, GroupedList>): string {
+type FilterLabel = (html: string) => string
+
+function render(source: string, root: Element, rules: Map<string, GroupedList>, filterLabel?: FilterLabel): string {
   function mapped(el: Element, tag: string, value: string) {
     const attrs = source.slice(el.start + 1 + el.name.length, el.body - 1)
     return `<${tag}${attrs}>${value}</${tag}>`
@@ -93,7 +95,12 @@ function render(source: string, root: Element, rules: Map<string, GroupedList>):
     let at = el.body
     let text = ''
     for (const child of el.children) {
-      text += source.slice(at, child.start) + visible(child)
+      text += source.slice(at, child.start)
+      // Test visibility separately so Markdown delimiters never become part of the suffix.
+      if (child.name !== 'script' && child.name !== 'style' && child.close > child.body
+        && (!filterLabel || filterLabel(original(child)))) {
+        text += visible(child)
+      }
       at = child.end
     }
     return text + source.slice(at, el.close)
@@ -121,7 +128,8 @@ function render(source: string, root: Element, rules: Map<string, GroupedList>):
         i++
       if (i === first)
         return
-      let item = mapped(label, labelTag, content(label, style(labelTag)).trim())
+      const title = content(label, style(labelTag)).trim()
+      let item = mapped(label, labelTag, title)
       let bullets = ''
       for (let j = first; j < i; j++) {
         const body = parts[j]!
@@ -180,8 +188,8 @@ function selectsChangedTag(selector: string, name: string, rule: GroupedList) {
   return false
 }
 
-// A streaming lexical pass runs only for grouped overrides. It never runs
-// plugins or decodes body text. The normal converter receives each byte once.
+// A streaming lexical pass runs only for grouped overrides. It checks nested
+// labels with built-in filters and leaves body text for the normal converter.
 export type Overrides = Record<string, TagOverride | GroupedList | string>
 
 interface SourceOverride { enter?: string, exit?: string }
@@ -190,6 +198,7 @@ export function prepareGroups<T extends SourceOverride>(
   overrides: Record<string, T | GroupedList | string> = {},
   selectors: string[],
   ranges?: [number, number][],
+  filterLabel?: FilterLabel,
 ) {
   const ordinary: Record<string, string | T> = Object.create(null)
   for (const [name, rule] of Object.entries(overrides)) {
@@ -197,12 +206,12 @@ export function prepareGroups<T extends SourceOverride>(
       ordinary[name] = rule
   }
   return {
-    feed: createGrouping(overrides, selectors, ranges),
+    feed: createGrouping(overrides, selectors, ranges, filterLabel),
     tagOverrides: Object.keys(ordinary).length ? ordinary : undefined,
   }
 }
 
-export function createGrouping(overrides: Record<string, SourceOverride | GroupedList | string>, selectors: string[], ranges?: [number, number][]) {
+export function createGrouping(overrides: Record<string, SourceOverride | GroupedList | string>, selectors: string[], ranges?: [number, number][], filterLabel?: FilterLabel) {
   let rules: Map<string, GroupedList> | undefined
   for (const [name, rule] of Object.entries(overrides)) {
     if (!rule || typeof rule === 'string' || !('groupBy' in rule))
@@ -217,10 +226,10 @@ export function createGrouping(overrides: Record<string, SourceOverride | Groupe
   if (!rules)
     return
 
-  return scanner(rules, ranges)
+  return scanner(rules, ranges, filterLabel)
 }
 
-function scanner(rules: Map<string, GroupedList>, ranges?: [number, number][]) {
+function scanner(rules: Map<string, GroupedList>, ranges?: [number, number][], filterLabel?: FilterLabel) {
   const { voidTags, opaque } = tags ??= createTagSets()
   let source = ''
   let cursor = 0
@@ -384,7 +393,7 @@ function scanner(rules: Map<string, GroupedList>, ranges?: [number, number][]) {
             stack.pop()
             if (!depth) {
               const html = source.slice(0, cursor)
-              const mapped = encoder.encode(html).length <= maxBytes ? render(html, parent, rules) : html
+              const mapped = encoder.encode(html).length <= maxBytes ? render(html, parent, rules, filterLabel) : html
               if (ranges && mapped !== html)
                 ranges.push([output.length, output.length + mapped.length])
               output += mapped

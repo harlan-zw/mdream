@@ -3,8 +3,8 @@ export async function* groupedStream(
   input: ReadableStream<Uint8Array | string>,
   feed: (chunk: string, final?: boolean) => string,
   convert: (input: ReadableStream<string>) => AsyncIterable<string>,
+  decoder = new TextDecoder('utf-8', { ignoreBOM: true }),
 ) {
-  const decoder = new TextDecoder('utf-8', { ignoreBOM: true })
   const reader = input.getReader()
   try {
     // Read only on demand so early return releases the caller's original stream.

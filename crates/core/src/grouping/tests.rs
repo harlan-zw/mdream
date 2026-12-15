@@ -5,6 +5,38 @@ use crate::{
 use std::collections::HashMap;
 
 #[test]
+fn visible_formatted_label_keeps_its_separator() {
+  let html = "<dl><dt><em>A:</em></dt><dd>B</dd></dl>";
+  let opts = HtmlToMarkdownOptions::default().with_plugins(PluginConfig {
+    filter: Some(FilterConfig::exclude(&[".skip"])),
+    ..Default::default()
+  });
+  let grouped = |opts| {
+    GroupedLists::definition_list()
+      .convert(html, opts, OutputFormat::Markdown)
+      .markdown
+  };
+  assert_eq!(grouped(opts), grouped(Default::default()));
+}
+
+#[test]
+fn ignores_discarded_punctuation() {
+  for child in [
+    "<span hidden>:</span>",
+    "<small class='skip'>:</small>",
+    "<script>:</script>",
+  ] {
+    let html = format!("<dl><dt>A{child}</dt><dd>B</dd></dl>");
+    let opts = HtmlToMarkdownOptions::default().with_plugins(PluginConfig {
+      filter: Some(FilterConfig::exclude(&[".skip"])),
+      ..Default::default()
+    });
+    let result = GroupedLists::definition_list().convert(&html, opts, OutputFormat::Markdown);
+    assert_eq!(result.markdown, "- **A**: B", "{child}");
+  }
+}
+
+#[test]
 fn filters_ignore_generated_elements() {
   let html = "<dl><dt>A</dt><dd class='test'>value</dd><dt>B</dt><dd class='test'>text<ol><li>nested</li></ol></dd></dl>";
   for tag in ["ul", "li", "strong", "span", "div", "p"] {

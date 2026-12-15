@@ -22,7 +22,9 @@ function prepare({ tagOverrides, ...options }: GroupedOptions, ranges?: [number,
   const plugins = resolvePlugins(options.plugins)
   const selectors = plugins.flatMap(plugin =>
     'sourceSelectors' in plugin && typeof plugin.sourceSelectors === 'function' ? plugin.sourceSelectors() : [])
-  const prepared = prepareGroups<TagOverride>(tagOverrides, selectors, ranges)
+  const filters = plugins.filter(plugin => 'sourceSelectors' in plugin && plugin.excludesOverflowSubtree)
+  const filterLabel = filters.length ? (html: string) => convert(html, { plugins: filters }) : undefined
+  const prepared = prepareGroups<TagOverride>(tagOverrides, selectors, ranges, filterLabel)
   return { feed: prepared.feed, options: { ...options, plugins, tagOverrides: prepared.tagOverrides } }
 }
 

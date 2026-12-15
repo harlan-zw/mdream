@@ -2,6 +2,8 @@ import { readFileSync } from 'node:fs'
 import { createHtmlGrouper } from '@mdream/js/grouped'
 import { describe, expect, it } from 'vitest'
 import { definitionList } from '../../../src/grouped'
+import * as node from '../../../src/grouped'
+import * as native from '../../../src/index'
 import * as wasm from '../../../src/wasm'
 import { engines } from '../../utils/engines'
 
@@ -19,6 +21,8 @@ const javadoc = `<dl class="notes">
 </dl>`
 const examples = [
   [simple, '- **HTML**: Language'],
+  ['<dl><dt>A<script>:</script></dt><dd>B</dd></dl>', '- **A**: B'],
+  ['<dl><dt>A:<style>x</style></dt><dd>B</dd></dl>', '- **A:** B'],
   ...['<!-->', '<!--->', '<!-- note --!>'].map(comment => [
     `<dl><dt>A</dt><dd>B</dd>${comment}<dt>C</dt><dd>D</dd><!-- end --></dl>`,
     '- **A**: B\n- **C**: D',
@@ -42,6 +46,19 @@ async function* bytes(html: string) {
 }
 
 describe.each(engines)('grouped lists $name', ({ engine }) => {
+  it.each(['<em>A:</em>', '<a href="/ref">A:</a>'])('keeps the separator in a visible formatted label %s', (label) => {
+    const html = `<dl><dt>${label}</dt><dd>B</dd></dl>`
+    expect(engine.htmlToMarkdown(html, { plugins: { ...options.plugins, filter } })).toBe(engine.htmlToMarkdown(html, options))
+  })
+
+  it.each(['<span hidden>:</span>', '<small class="skip">:</small>'])('ignores excluded punctuation in %s', async (child) => {
+    const html = `<dl><dt>A${child}</dt><dd>B</dd></dl>`
+    const opts = { plugins: { ...options.plugins, filter } }
+    expect(engine.htmlToMarkdown(html, opts)).toBe('- **A**: B')
+    const chunks = engine.streamHtmlToMarkdown(ReadableStream.from(bytes(html)), opts)
+    expect((await Array.fromAsync(chunks)).join('')).toBe('- **A**: B')
+  })
+
   it.each(examples)('groups %s across arbitrary byte boundaries', async (html, expected) => {
     expect(engine.htmlToMarkdown(html, options)).toBe(expected)
     const chunks = engine.streamHtmlToMarkdown(ReadableStream.from(bytes(html)), options)
@@ -88,6 +105,26 @@ describe.each(engines)('grouped lists $name', ({ engine }) => {
   it.each(['html', 'text'] as const)('leaves %s alone', (format) => {
     expect(engine.htmlToMarkdown(simple, { format, ...options })).toBe(engine.htmlToMarkdown(simple, { format }))
   })
+})
+
+it('retains the native byte stream BOM policy', async () => {
+  const input = () => ReadableStream.from(bytes('\uFEFF<h1>Title</h1>'))
+  const converted = await Array.fromAsync(node.streamHtmlToMarkdown(input(), { tagOverrides: definitionList }))
+  const expected = await Array.fromAsync(native.streamHtmlToMarkdown(input()))
+  expect(converted.join('')).toBe(expected.join(''))
+})
+
+it('applies minimal exclusions before remapping containers or children', async () => {
+  const html = '<main><nav><h3>Name</h3><p>Menu</p></nav><section><h3>Main</h3><footer>Hidden</footer><p>Keep</p></section></main>'
+  const nav = { as: 'ul', groupBy: 'h3', tagOverrides: { h3: 'strong', p: 'p' } } as const
+  const section = { ...nav, tagOverrides: { ...nav.tagOverrides, footer: 'p' } }
+  const opts = { minimal: true, tagOverrides: { nav, section } }
+  const expected = native.htmlToMarkdown(html, { minimal: true })
+  expect(expected).toContain('Keep')
+  expect(node.htmlToMarkdown(html, opts)).toBe(expected)
+  const stream = node.streamHtmlToMarkdown(ReadableStream.from(bytes(html)), opts)
+  expect((await Array.fromAsync(stream)).join('')).toBe(expected)
+  expect(node.htmlToMarkdown(html, { ...opts, filter: false })).toContain('Hidden')
 })
 
 it('prepares a serialized preset for the unchanged WASM one-shot and streaming bindings', async () => {
