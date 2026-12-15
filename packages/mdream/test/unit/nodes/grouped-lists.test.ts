@@ -7,6 +7,8 @@ import { engines } from '../../utils/engines'
 const { dl } = definitionList
 const options = { plugins: { tagOverrides: { dl } } }
 const simple = '<dl><dt>HTML</dt><dd>Language</dd></dl>'
+const filteredLabel = '<dl><dt>Label <strong hidden>hidden</strong><b class="skip">secret</b><strong class="omit">private</strong><strong>text</strong></dt><dd>value</dd></dl>'
+const filter = { exclude: ['.skip', 'strong.omit'] }
 const javadoc = `<dl class="notes">
   <dt>Since:</dt><dd>1.2</dd>
   <dt>Parameters:</dt>
@@ -82,8 +84,9 @@ describe.each(engines)('grouped lists $name', ({ engine }) => {
 
 it('passes a serialized preset through the WASM one-shot and streaming bindings', async () => {
   await wasm.default({ module_or_path: readFileSync(new URL('../../../wasm/mdream_edge_bg.wasm', import.meta.url)) })
-  const opts = { tagOverrides: JSON.parse(JSON.stringify(wasm.definitionList)) }
-  for (const [html, expected] of examples) {
+  const tagOverrides = JSON.parse(JSON.stringify(wasm.definitionList))
+  for (const [html, expected] of [...examples, [filteredLabel, '- **Label text**: value'] as const]) {
+    const opts = html === filteredLabel ? { tagOverrides, filter } : { tagOverrides }
     expect(wasm.htmlToMarkdown(html, opts)).toBe(expected)
     const stream = new wasm.MarkdownStream(opts)
     let result = ''
@@ -132,6 +135,14 @@ describe.each(engines)('group boundaries $name', ({ engine }) => {
     const html = '<dl class="skip"><dt>A</dt><dd>secret</dd></dl><dl><dt>X</dt><dd class="skip">hidden</dd><dd>public</dd></dl>'
     const result = engine.htmlToMarkdown(html, { plugins: { ...options.plugins, filter: { exclude: ['.skip'] } } })
     expect(result).toBe('- **X**\n  - public')
+  })
+
+  it('filters nested emphasis before rendering the label', async () => {
+    const opts = { plugins: { ...options.plugins, filter } }
+    const expected = '- **Label text**: value'
+    expect(engine.htmlToMarkdown(filteredLabel, opts)).toBe(expected)
+    const stream = engine.streamHtmlToMarkdown(ReadableStream.from(bytes(filteredLabel)), opts)
+    expect((await Array.fromAsync(stream)).join('')).toBe(expected)
   })
 
   it('falls back on a large group and resumes with the next container', async () => {

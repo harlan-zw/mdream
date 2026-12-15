@@ -69,7 +69,8 @@ function render(source: string, root: Element, rules: Map<string, GroupedList>):
         const nested = list(child, rules.get(child.name)!)
         run += nested ?? (block ? wrap('p', original(child)) : original(child))
       }
-      else if (emphasis && style(child.name) === emphasis) {
+      // Only flatten bare wrappers. Filters need the original tag and attributes.
+      else if (emphasis && style(child.name) === emphasis && child.body === child.start + child.name.length + 2) {
         run += content(child, emphasis)
       }
       else if (child.children.length) {

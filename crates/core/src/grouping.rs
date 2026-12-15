@@ -264,7 +264,11 @@ impl Render<'_> {
         } else {
           run.push_str(self.original(child));
         }
-      } else if !emphasis.is_empty() && style(&child.name) == emphasis {
+      } else if !emphasis.is_empty()
+        && style(&child.name) == emphasis
+        && self.attrs(child).is_empty()
+      {
+        // Only flatten bare wrappers. Filters need the original tag and attributes.
         run.push_str(&self.content(child, emphasis, false));
       } else if child.children.is_empty() {
         run.push_str(self.original(child));
