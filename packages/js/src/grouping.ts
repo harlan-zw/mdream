@@ -180,7 +180,25 @@ function selectsSource(selector: string, name: string, rule: GroupedList) {
 // plugins or decodes body text. The normal converter receives each byte once.
 export type Overrides = Record<string, TagOverride | GroupedList | string>
 
-export function createGrouping(overrides: Overrides, selectors: string[], ranges?: [number, number][]) {
+interface SourceOverride { enter?: string, exit?: string }
+
+export function prepareGroups<T extends SourceOverride>(
+  overrides: Record<string, T | GroupedList | string> = {},
+  selectors: string[],
+  ranges?: [number, number][],
+) {
+  const ordinary: Record<string, string | T> = Object.create(null)
+  for (const [name, rule] of Object.entries(overrides)) {
+    if (typeof rule === 'string' || !('groupBy' in rule))
+      ordinary[name] = rule
+  }
+  return {
+    feed: createGrouping(overrides, selectors, ranges),
+    tagOverrides: Object.keys(ordinary).length ? ordinary : undefined,
+  }
+}
+
+export function createGrouping(overrides: Record<string, SourceOverride | GroupedList | string>, selectors: string[], ranges?: [number, number][]) {
   let rules: Map<string, GroupedList> | undefined
   for (const [name, rule] of Object.entries(overrides)) {
     if (!rule || typeof rule === 'string' || !('groupBy' in rule))

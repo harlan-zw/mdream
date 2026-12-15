@@ -1,4 +1,77 @@
-use mdream::{GroupedLists, OutputFormat, html_to_markdown};
+use mdream::{
+  ExtractionConfig, FilterConfig, GroupChild, GroupedList, GroupedLists, HtmlToMarkdownOptions,
+  OutputFormat, PluginConfig, html_to_markdown,
+};
+use std::collections::HashMap;
+
+#[test]
+fn grouped_labels_keep_source_selection() {
+  let html = "<dl><dt>Label <b>secret</b></dt><dd>body</dd></dl>";
+  let filtered = HtmlToMarkdownOptions::default().with_plugins(PluginConfig {
+    filter: Some(FilterConfig::exclude(&["b"])),
+    ..Default::default()
+  });
+  let result =
+    GroupedLists::definition_list().convert(html, filtered.clone(), OutputFormat::Markdown);
+  assert_eq!(result.markdown, html_to_markdown(html, filtered));
+  assert!(!result.markdown.contains("secret"));
+
+  let extract = HtmlToMarkdownOptions::default().with_plugins(PluginConfig {
+    extraction: Some(ExtractionConfig::new(&["b"])),
+    ..Default::default()
+  });
+  let mut stream = GroupedLists::definition_list().stream(extract, OutputFormat::Markdown);
+  stream.process_chunk(html);
+  stream.finish();
+  assert_eq!(stream.take_extracted().unwrap()[0].text_content, "secret");
+}
+
+#[test]
+fn comments_and_hidden_terms_keep_stream_parity() {
+  let opts = HtmlToMarkdownOptions::default().with_plugins(PluginConfig {
+    filter: Some(FilterConfig::exclude(&[r#"p[title="a,dl.x"]"#])),
+    ..Default::default()
+  });
+  for comment in ["<!-->", "<!--->", "<!-- note --!>"] {
+    let html = format!(
+      "<dl><dt>A<strong hidden>secret</strong></dt><dd>B</dd>{comment}<dt>C:</dt><dd>D</dd><!-- end --></dl>"
+    );
+    let expected = "- **A**: B\n- **C:** D";
+    let result =
+      GroupedLists::definition_list().convert(&html, opts.clone(), OutputFormat::Markdown);
+    assert_eq!(result.markdown, expected);
+    let mut stream = GroupedLists::definition_list().stream(opts.clone(), OutputFormat::Markdown);
+    let mut output = String::new();
+    for chunk in html.as_bytes().chunks(1) {
+      output += &stream.process_chunk(std::str::from_utf8(chunk).unwrap());
+    }
+    output += &stream.finish();
+    assert_eq!(output, expected);
+  }
+}
+
+#[test]
+fn custom_groups_keep_paragraphs_in_order() {
+  let mut groups = GroupedLists::default();
+  let child = |target: &str| GroupChild {
+    target: target.into(),
+    join_single: None,
+  };
+  groups.insert(
+    "section".into(),
+    GroupedList {
+      ordered: true,
+      group_by: "h3".into(),
+      tag_overrides: HashMap::from([("h3".into(), child("em")), ("p".into(), child("p"))]),
+    },
+  );
+  let result = groups.convert(
+    "<section><h3>Why?</h3><p>First.</p><p>Second.</p></section>",
+    Default::default(),
+    OutputFormat::Markdown,
+  );
+  assert_eq!(result.markdown, "1. *Why?*\n\n   First.\n\n   Second.");
+}
 
 #[test]
 fn every_split_keeps_complete_groups_and_late_fallback() {

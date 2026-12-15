@@ -29,23 +29,7 @@ pub struct ExtractionOptions {
 }
 
 #[napi(object)]
-pub struct GroupChildNapi {
-  pub target: String,
-  #[napi(js_name = "joinSingle")]
-  pub join_single: Option<String>,
-}
-
-#[napi(object)]
-pub struct GroupedListNapi {
-  pub ordered: bool,
-  #[napi(js_name = "groupBy")]
-  pub group_by: String,
-  pub children: std::collections::HashMap<String, GroupChildNapi>,
-}
-
-#[napi(object)]
 pub struct TagOverrideNapi {
-  pub group: Option<GroupedListNapi>,
   pub enter: Option<String>,
   pub exit: Option<String>,
   pub spacing: Option<Vec<u8>>,
@@ -131,7 +115,6 @@ fn to_core_opts(
 ) -> (
   mdream::types::HtmlToMarkdownOptions,
   mdream::types::OutputFormat,
-  mdream::GroupedLists,
 ) {
   let clean = options
     .as_ref()
@@ -151,7 +134,6 @@ fn to_core_opts(
     _ => mdream::types::OutputFormat::Markdown,
   };
 
-  let mut groups = mdream::GroupedLists::default();
   let core_options = mdream::types::HtmlToMarkdownOptions {
     origin: options.as_ref().and_then(|o| o.origin.clone()),
     clean,
@@ -192,30 +174,7 @@ fn to_core_opts(
         tag_overrides: p.tag_overrides.map(|overrides| {
           overrides
             .into_iter()
-            .filter_map(|(tag_name, ov)| {
-              if let Some(g) = ov.group {
-                groups.insert(
-                  tag_name,
-                  mdream::GroupedList {
-                    ordered: g.ordered,
-                    group_by: g.group_by,
-                    tag_overrides: g
-                      .children
-                      .into_iter()
-                      .map(|(name, child)| {
-                        (
-                          name,
-                          mdream::GroupChild {
-                            target: child.target,
-                            join_single: child.join_single,
-                          },
-                        )
-                      })
-                      .collect(),
-                  },
-                );
-                return None;
-              }
+            .map(|(tag_name, ov)| {
               let alias_tag_id = ov.alias.as_ref().and_then(|a| mdream::get_tag_id(a));
               let config = mdream::types::TagOverrideConfig {
                 enter: ov.enter,
@@ -232,14 +191,14 @@ fn to_core_opts(
                 collapses_inner_white_space: ov.collapses_inner_white_space,
                 alias_tag_id,
               };
-              Some((tag_name, config))
+              (tag_name, config)
             })
             .collect()
         }),
       })
     }),
   };
-  (core_options, format, groups)
+  (core_options, format)
 }
 
 // ── Helpers ──
@@ -292,24 +251,24 @@ pub fn html_to_markdown(
   options: Option<HtmlToMarkdownOptions>,
 ) -> Result<MdreamNapiResult> {
   catch_panic(move || {
-    let (opts, format, groups) = to_core_opts(options);
-    let result = groups.convert(&html, opts, format);
+    let (opts, format) = to_core_opts(options);
+    let result = mdream::html_to_format_result(&html, opts, format);
     Ok(result_to_napi(result))
   })
 }
 
 #[napi]
 pub struct MarkdownStream {
-  inner: mdream::GroupedStream,
+  inner: mdream::MarkdownStreamProcessor,
 }
 
 #[napi]
 impl MarkdownStream {
   #[napi(constructor)]
   pub fn new(options: Option<HtmlToMarkdownOptions>) -> Self {
-    let (opts, format, groups) = to_core_opts(options);
+    let (opts, format) = to_core_opts(options);
     Self {
-      inner: groups.stream(opts, format),
+      inner: mdream::MarkdownStreamProcessor::new_with_format(opts, format),
     }
   }
 

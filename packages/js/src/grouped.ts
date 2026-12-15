@@ -1,7 +1,8 @@
 import type { Overrides } from './grouping'
 import type { MdreamOptions, SplitterOptions, TagOverride } from './types'
 import { groupedRanges } from './grouped-ranges'
-import { createGrouping } from './grouping'
+import { groupedStream } from './grouped-stream'
+import { createGrouping, prepareGroups } from './grouping'
 import { htmlToMarkdown as convert, streamHtmlToMarkdown as stream } from './index'
 import { resolvePlugins } from './pluggable/plugin'
 import { htmlToMarkdownSplitChunks as split } from './splitter'
@@ -21,13 +22,8 @@ function prepare({ tagOverrides, ...options }: GroupedOptions, ranges?: [number,
   const plugins = resolvePlugins(options.plugins)
   const selectors = plugins.flatMap(plugin =>
     'sourceSelectors' in plugin && typeof plugin.sourceSelectors === 'function' ? plugin.sourceSelectors() : [])
-  const feed = tagOverrides && createGrouping(tagOverrides, selectors, ranges)
-  const ordinary: Record<string, string | TagOverride> = Object.create(null)
-  for (const [name, rule] of Object.entries(tagOverrides ?? {})) {
-    if (typeof rule === 'string' || !('groupBy' in rule))
-      ordinary[name] = rule
-  }
-  return { feed, options: { ...options, plugins, tagOverrides: Object.keys(ordinary).length ? ordinary : undefined } }
+  const prepared = prepareGroups<TagOverride>(tagOverrides, selectors, ranges)
+  return { feed: prepared.feed, options: { ...options, plugins, tagOverrides: prepared.tagOverrides } }
 }
 
 export function htmlToMarkdown(html: string, options: GroupedOptions = {}): string {
@@ -41,35 +37,7 @@ export async function* streamHtmlToMarkdown(input: ReadableStream<Uint8Array | s
     yield* stream(input, plain)
     return
   }
-  const decoder = new TextDecoder('utf-8', { ignoreBOM: true })
-  const reader = input.getReader()
-  try {
-    // Read only on demand so early return releases the caller's original stream.
-    const grouped = new ReadableStream<string>({
-      async pull(controller) {
-        while (true) {
-          const { value, done } = await reader.read()
-          if (done) {
-            controller.enqueue(feed(decoder.decode(), true))
-            controller.close()
-            return
-          }
-          if (value === '')
-            continue
-          const text = typeof value === 'string' ? decoder.decode() + value : decoder.decode(value, { stream: true })
-          const result = feed(text)
-          if (result) {
-            controller.enqueue(result)
-            return
-          }
-        }
-      },
-    }, { highWaterMark: 0 })
-    yield* stream(grouped, plain)
-  }
-  finally {
-    reader.releaseLock()
-  }
+  yield* groupedStream(input, feed, grouped => stream(grouped, plain))
 }
 
 export function htmlToMarkdownSplitChunks(html: string, options: Omit<SplitterOptions, 'tagOverrides'> & GroupedOptions = {}) {

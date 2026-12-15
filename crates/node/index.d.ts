@@ -52,17 +52,6 @@ export interface FrontmatterOptions {
   metaFields?: Array<string>
 }
 
-export interface GroupChildNapi {
-  target: string
-  joinSingle?: string
-}
-
-export interface GroupedListNapi {
-  ordered: boolean
-  groupBy: string
-  children: Record<string, GroupChildNapi>
-}
-
 export declare function htmlToMarkdown(html: string, options?: HtmlToMarkdownOptions | undefined | null): MdreamNapiResult
 
 export interface HtmlToMarkdownOptions {
@@ -95,7 +84,6 @@ export interface PluginOptions {
 }
 
 export interface TagOverrideNapi {
-  group?: GroupedListNapi
   enter?: string
   exit?: string
   spacing?: Array<number>

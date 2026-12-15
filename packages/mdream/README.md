@@ -591,6 +591,7 @@ htmlToMarkdown(html, { tagOverrides: definitionList })
 ```
 
 For streams, import `streamHtmlToMarkdown` from the same Node entry. Text and HTML output stay unchanged.
+This entry groups the input in JavaScript before passing it to the native Rust converter.
 The JavaScript engine provides the same preset and Markdown converters in `@mdream/js/grouped`.
 
 The preset is plain data. Use the same object in JSON or change individual child rules.
