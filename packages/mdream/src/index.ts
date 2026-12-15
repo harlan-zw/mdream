@@ -112,4 +112,4 @@ export async function* streamHtmlToMarkdown(
     takeData: () => stream.takeData(),
   }, htmlStream, resolved)
 }
-export { definitionList, type GroupedList } from '../../js/src/grouped-list'
+export type { GroupedList } from '../../js/src/grouped-list'

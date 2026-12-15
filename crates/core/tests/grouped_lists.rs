@@ -1,5 +1,29 @@
 #![cfg(feature = "grouped")]
-use mdream::{GroupedLists, OutputFormat, html_to_markdown};
+use mdream::{GroupChild, GroupedList, GroupedLists, OutputFormat, html_to_markdown};
+
+fn definition_rules() -> GroupedLists {
+  let mut groups = GroupedLists::default();
+  groups.insert(
+    "dl".into(),
+    GroupedList {
+      ordered: false,
+      group_by: "dt".into(),
+      tag_overrides: vec![
+        GroupChild {
+          name: "dt".into(),
+          target: "strong".into(),
+          join_single: None,
+        },
+        GroupChild {
+          name: "dd".into(),
+          target: "li".into(),
+          join_single: Some(": ".into()),
+        },
+      ],
+    },
+  );
+  groups
+}
 
 #[test]
 fn grouping_uses_the_ordinary_converter_and_stream() {
@@ -26,14 +50,13 @@ fn grouping_uses_the_ordinary_converter_and_stream() {
       expected
     };
     assert_eq!(
-      GroupedLists::definition_list()
+      definition_rules()
         .convert(html, Default::default(), OutputFormat::Markdown)
         .markdown,
       expected
     );
     for i in 0..=html.len() {
-      let mut stream =
-        GroupedLists::definition_list().stream(Default::default(), OutputFormat::Markdown);
+      let mut stream = definition_rules().stream(Default::default(), OutputFormat::Markdown);
       let mut out = stream.process_chunk(&html[..i]);
       out += &stream.process_chunk(&html[i..]);
       out += &stream.finish();
@@ -45,7 +68,7 @@ fn grouping_uses_the_ordinary_converter_and_stream() {
 #[test]
 fn keeps_oversize_items_whole() {
   use mdream::splitter::SplitterOptions;
-  let chunks = GroupedLists::definition_list().split(
+  let chunks = definition_rules().split(
     "<dl><dt>Parameters:</dt><dd>A</dd><dd>B</dd><dt>X</dt><dd>Y</dd></dl>",
     Default::default(),
     &SplitterOptions {
@@ -72,7 +95,7 @@ fn split_keeps_rows_after_trimming_and_fragment_cleanup() {
   ] {
     let html =
       format!("{prefix}<dl><dt>Parameters:</dt><dd>foo</dd><dd>bar</dd><dt>X</dt><dd>Y</dd></dl>");
-    let chunks = GroupedLists::definition_list().split(
+    let chunks = definition_rules().split(
       &html,
       HtmlToMarkdownOptions {
         clean: Some(CleanConfig {

@@ -51,7 +51,7 @@ export function streamHtmlToMarkdown(
 }
 
 export { ELEMENT_NODE, NodeEventEnter, NodeEventExit, TEXT_NODE } from './const'
-export { definitionList, type GroupedList } from './grouped-list'
+export type { GroupedList } from './grouped-list'
 export { createPlugin } from './pluggable/plugin'
 export type { ExtractedElement } from './plugins/extraction'
 export type { MdreamOptions } from './types'

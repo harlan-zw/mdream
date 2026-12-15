@@ -557,30 +557,26 @@ htmlToMarkdown(html, {
 
 Structural style differences (setext headings, indented code blocks, reference-style links, `~~~` fences, dynamic list markers) are out of scope. If you need turndown-style configurability, use [turndown](https://github.com/mixmark-io/turndown). If you have a use case for these in mdream, please open an issue.
 
-### FilterOptions
-
-```ts
-interface FilterOptions {
-  /** CSS selectors or tag names for elements to include (all others excluded) */
-  include?: string[]
-  /** CSS selectors or tag names for elements to exclude */
-  exclude?: string[]
-  /** Whether to also process children of matched elements. Default: true */
-  processChildren?: boolean
-}
-```
-
-## Presets
-
 ### Definition lists
 
-By default, Markdown output keeps the HTML wrappers. To turn terms into bullets, pass the exported preset.
+By default, Markdown output keeps the HTML wrappers. To turn terms into bullets, group the children of `dl`.
 
 ```ts
-import { definitionList, htmlToMarkdown } from 'mdream'
+import { htmlToMarkdown } from 'mdream'
 
 const html = '<dl><dt>Since:</dt><dd>1.2</dd><dt>Parameters:</dt><dd>name</dd><dd>age</dd></dl>'
-htmlToMarkdown(html, { tagOverrides: definitionList })
+htmlToMarkdown(html, {
+  tagOverrides: {
+    dl: {
+      as: 'ul',
+      groupBy: 'dt',
+      tagOverrides: {
+        dt: 'strong',
+        dd: { as: 'li', joinSingle: ': ' },
+      },
+    },
+  },
+})
 ```
 
 ```md
@@ -591,22 +587,9 @@ htmlToMarkdown(html, { tagOverrides: definitionList })
 ```
 
 Pass the same options to `streamHtmlToMarkdown`. Text and HTML output stay unchanged.
-The preset also works in `mdream/browser`, `mdream/edge`, `mdream/wasm` and `@mdream/js`.
+The same rules work in `mdream/browser`, `mdream/edge`, `mdream/wasm` and `@mdream/js`.
 
-The preset is plain data. Use the same object in JSON or change individual child rules.
-
-```ts
-const definitionList = {
-  dl: {
-    as: 'ul',
-    groupBy: 'dt',
-    tagOverrides: {
-      dt: 'strong',
-      dd: { as: 'li', joinSingle: ': ' },
-    },
-  },
-} as const
-```
+You can store the rules as JSON and change individual child mappings.
 
 - `as` selects `ul` or `ol`. Each direct `groupBy` child starts an item.
 - Map the label to `strong`, `b`, `em`, `i`, `code` or `span`. Body children also accept `li`, `p` and `div`.
@@ -622,11 +605,26 @@ Then pass the filtered HTML to `htmlToMarkdown` without plugins.
 Explicit child overrides take precedence over grouping.
 Each label must contain only inline content and have at least one body.
 If a group fails these rules or contains unlisted direct children, the whole container keeps its original rendering.
-The preset also skips table cells and preformatted text.
+Grouping skips table cells and preformatted text.
 Inline containers inside paragraphs keep their original markup. An HTML list would close the paragraph early.
 
 Streams buffer parsed events only inside a matching container.
 The converter falls back to normal rendering at 64 open elements or a 1 MiB event budget.
+
+### FilterOptions
+
+```ts
+interface FilterOptions {
+  /** CSS selectors or tag names for elements to include (all others excluded) */
+  include?: string[]
+  /** CSS selectors or tag names for elements to exclude */
+  exclude?: string[]
+  /** Whether to also process children of matched elements. Default: true */
+  processChildren?: boolean
+}
+```
+
+## Presets
 
 ### Minimal Preset
 

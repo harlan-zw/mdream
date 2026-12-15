@@ -2,12 +2,15 @@ import { readFileSync } from 'node:fs'
 import { htmlToMarkdown as groupedJs } from '@mdream/js'
 import { withMinimalPreset } from '@mdream/js/preset/minimal'
 import { describe, expect, it } from 'vitest'
-import { definitionList } from '../../../src/index'
 import * as native from '../../../src/index'
 import * as wasm from '../../../src/wasm'
 import { engines } from '../../utils/engines'
 
-const { dl } = definitionList
+const dl = {
+  as: 'ul',
+  groupBy: 'dt',
+  tagOverrides: { dt: 'strong', dd: { as: 'li', joinSingle: ': ' } },
+} as const
 const options = { plugins: { tagOverrides: { dl } } }
 const simple = '<dl><dt>HTML</dt><dd>Language</dd></dl>'
 const faq = '<section><h3>Why?</h3><p>First.</p><p>Second.</p></section>'
@@ -179,7 +182,7 @@ it('preserves the FAQ boundary in both minimal presets', () => {
 
 it('retains the native byte stream BOM policy', async () => {
   const input = () => ReadableStream.from(bytes('\uFEFF<h1>Title</h1>'))
-  const converted = await Array.fromAsync(native.streamHtmlToMarkdown(input(), { tagOverrides: definitionList }))
+  const converted = await Array.fromAsync(native.streamHtmlToMarkdown(input(), { tagOverrides: { dl } }))
   const expected = await Array.fromAsync(native.streamHtmlToMarkdown(input()))
   expect(converted.join('')).toBe(expected.join(''))
 })
@@ -199,7 +202,7 @@ it('applies minimal exclusions before remapping containers or children', async (
 
 it('uses JSON tag overrides directly in WASM and streams', async () => {
   await wasm.default({ module_or_path: readFileSync(new URL('../../../wasm/mdream_edge_bg.wasm', import.meta.url)) })
-  const tagOverrides = JSON.parse(JSON.stringify(definitionList))
+  const tagOverrides = JSON.parse(JSON.stringify({ dl }))
   for (const [html, expected] of examples) {
     expect(wasm.htmlToMarkdown(html, { tagOverrides })).toBe(expected)
     const stream = new wasm.MarkdownStream({ tagOverrides })

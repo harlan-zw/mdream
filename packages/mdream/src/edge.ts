@@ -3,7 +3,7 @@ import { __mdreamTakePanicMessage, htmlToMarkdownResult, MarkdownStream as WasmS
 import { resolveOptions } from './resolve-options.js'
 import { convertWasmHtml, pumpWasmStream, WasmMarkdownStream } from './wasm-converter.js'
 
-export { definitionList, type GroupedList } from '../../js/src/grouped-list'
+export type { GroupedList } from '../../js/src/grouped-list'
 
 const bindings = { oneShot: htmlToMarkdownResult, Stream: WasmStream, takePanicMessage: __mdreamTakePanicMessage }
 

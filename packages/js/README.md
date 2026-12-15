@@ -364,13 +364,24 @@ Any other key throws a `TypeError` that names the key.
 
 ### Definition lists
 
-By default, Markdown output keeps the HTML wrappers. To turn terms into bullets, pass the exported preset.
+By default, Markdown output keeps the HTML wrappers. To turn terms into bullets, group the children of `dl`.
 
 ```ts
-import { definitionList, htmlToMarkdown } from '@mdream/js'
+import { htmlToMarkdown } from '@mdream/js'
 
 const html = '<dl><dt>Since:</dt><dd>1.2</dd><dt>Parameters:</dt><dd>name</dd><dd>age</dd></dl>'
-htmlToMarkdown(html, { tagOverrides: definitionList })
+htmlToMarkdown(html, {
+  tagOverrides: {
+    dl: {
+      as: 'ul',
+      groupBy: 'dt',
+      tagOverrides: {
+        dt: 'strong',
+        dd: { as: 'li', joinSingle: ': ' },
+      },
+    },
+  },
+})
 ```
 
 ```md
@@ -383,20 +394,7 @@ htmlToMarkdown(html, { tagOverrides: definitionList })
 For streams, pass the same options to `streamHtmlToMarkdown`.
 For chunks, import `htmlToMarkdownSplitChunks` from `@mdream/js/splitter`.
 
-The preset is plain data. Use the same object in JSON or change individual child rules.
-
-```ts
-const definitionList = {
-  dl: {
-    as: 'ul',
-    groupBy: 'dt',
-    tagOverrides: {
-      dt: 'strong',
-      dd: { as: 'li', joinSingle: ': ' },
-    },
-  },
-} as const
-```
+You can store the rules as JSON and change individual child mappings.
 
 - `as` selects `ul` or `ol`. Each direct `groupBy` child starts an item.
 - Map the label to `strong`, `b`, `em`, `i`, `code` or `span`. Body children also accept `li`, `p` and `div`.
@@ -412,7 +410,7 @@ Then pass the filtered HTML to `htmlToMarkdown` without plugins.
 Explicit child overrides take precedence over grouping.
 Each label must contain only inline content and have at least one body.
 If a group fails these rules or contains unlisted direct children, the whole container keeps its original rendering.
-The preset also skips table cells and preformatted text.
+Grouping skips table cells and preformatted text.
 Inline containers inside paragraphs keep their original markup. An HTML list would close the paragraph early.
 
 Streams buffer parsed events only inside a matching container.

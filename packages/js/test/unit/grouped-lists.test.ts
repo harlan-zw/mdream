@@ -1,6 +1,14 @@
-import { htmlToMarkdown, streamHtmlToMarkdown, definitionList as tagOverrides } from '@mdream/js'
+import { htmlToMarkdown, streamHtmlToMarkdown } from '@mdream/js'
 import { htmlToMarkdownSplitChunks } from '@mdream/js/splitter'
 import { expect, it } from 'vitest'
+
+const tagOverrides = {
+  dl: {
+    as: 'ul',
+    groupBy: 'dt',
+    tagOverrides: { dt: 'strong', dd: { as: 'li', joinSingle: ': ' } },
+  },
+} as const
 
 it('retains headings in unrelated lists', () => {
   const html = '<dl><dt>A</dt><dd>B</dd></dl><ul><li><h2>Heading</h2><p>Body</p></li></ul>'

@@ -7,15 +7,6 @@ export interface GroupedList {
   exit?: never
 }
 
-/** Render definition lists as Markdown, keeping ambiguous groups unchanged. */
-export const definitionList = {
-  dl: {
-    as: 'ul',
-    groupBy: 'dt',
-    tagOverrides: { dt: 'strong', dd: { as: 'li', joinSingle: ': ' } },
-  },
-} as const satisfies Record<string, GroupedList>
-
 // Only emit known element names. The separator is text, never markup.
 export function checkGroup(rule: GroupedList): void {
   const children = rule.tagOverrides

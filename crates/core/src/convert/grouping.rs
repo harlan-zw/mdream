@@ -173,31 +173,6 @@ fn visible(parts: &[Part], out: &mut String) {
 pub struct GroupedLists(Option<Box<Groups>>);
 
 impl GroupedLists {
-  /// Inline a lone definition and nest repeated definitions under their term.
-  pub fn definition_list() -> Self {
-    let mut groups = Self::default();
-    groups.insert(
-      "dl".into(),
-      GroupedList {
-        ordered: false,
-        group_by: "dt".into(),
-        tag_overrides: vec![
-          GroupChild {
-            name: "dt".into(),
-            target: "strong".into(),
-            join_single: None,
-          },
-          GroupChild {
-            name: "dd".into(),
-            target: "li".into(),
-            join_single: Some(": ".into()),
-          },
-        ],
-      },
-    );
-    groups
-  }
-
   /// Add a container rule. Invalid targets keep their normal rendering.
   pub fn insert(&mut self, name: String, rule: GroupedList) {
     if rule.valid() {

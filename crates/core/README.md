@@ -51,13 +51,33 @@ let remaining = stream.finish();
 ### Definition lists
 
 Enable the `grouped` feature with `cargo add mdream --features grouped`.
-Use `GroupedLists::definition_list()` to convert terms and their definitions to Markdown list items.
+Use `GroupedLists::insert` to group the children of `dl` by term.
 
 ```rust
-use mdream::{GroupedLists, OutputFormat};
+use mdream::{GroupChild, GroupedList, GroupedLists, OutputFormat};
 
 let html = "<dl><dt>Since:</dt><dd>1.2</dd></dl>";
-let groups = GroupedLists::definition_list();
+let mut groups = GroupedLists::default();
+groups.insert(
+  "dl".into(),
+  GroupedList {
+    ordered: false,
+    group_by: "dt".into(),
+    tag_overrides: vec![
+      GroupChild {
+        name: "dt".into(),
+        target: "strong".into(),
+        join_single: None,
+      },
+      GroupChild {
+        name: "dd".into(),
+        target: "li".into(),
+        join_single: Some(": ".into()),
+      },
+    ],
+  },
+);
+
 let result = groups.convert(html, Default::default(), OutputFormat::Markdown);
 assert_eq!(result.markdown, "- **Since:** 1.2");
 ```
