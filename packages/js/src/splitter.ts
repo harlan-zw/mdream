@@ -1,4 +1,3 @@
-import type { GroupTracker } from './grouped-splitter'
 import type { OutputPosition } from './output-positions'
 import type { ParseState } from './parse'
 import type { ElementNode, MarkdownChunk, NodeEvent, SplitterOptions, TextNode } from './types'
@@ -11,7 +10,7 @@ import {
   TAG_HR,
   TEXT_NODE,
 } from './const'
-import { groupedRanges } from './grouped-ranges'
+import { groupEvents } from './grouping'
 import { createMarkdownProcessor, trimAsciiWhitespaceEnd } from './markdown-processor'
 import { assertEngineOptions, checkClean } from './option-shape'
 import { createOutputPositions } from './output-positions'
@@ -308,11 +307,21 @@ export function* htmlToMarkdownSplitChunksStream(
     tagOverrideHandlers: opts.tagOverrideHandlers,
     urlBaseTarget: processor.state,
   }
-  const groups = (options as SplitterOptions & { [groupedRanges]?: GroupTracker })[groupedRanges]
-  const leftover = groups
-    ? groups.parse(html, parseState, handleEvent, processResolvedEvent, positions)
-    : parseHtmlStream(html, parseState, handleEvent)
-  finalizeParse(leftover, parseState, handleEvent)
+  const items: { start: OutputPosition, end: OutputPosition }[] = []
+  let start: OutputPosition | undefined
+  const handle = options.tagOverrides && !opts.resolvedPlugins?.length
+    ? groupEvents(options.tagOverrides, parseState, event => start ? processResolvedEvent(event) : handleEvent(event), (enter) => {
+        if (enter) {
+          start = positions.capture()
+        }
+        else if (start) {
+          items.push({ start, end: positions.capture() })
+          start = undefined
+        }
+      })
+    : handleEvent
+  const leftover = parseHtmlStream(html, parseState, handle)
+  finalizeParse(leftover, parseState, handle)
   endPlugins(opts.resolvedPlugins, processor.state)
   endSection()
 
@@ -342,8 +351,22 @@ export function* htmlToMarkdownSplitChunksStream(
   codes.sort((a, b) => a.start - b.start)
 
   const regions = codeRegions(markdown)
-  const items = groups?.finish(regions, offsetOf, markdown, contentStart)
-  yield* chunkSections(markdown, sections, codes, opts, items ?? regions, !!items)
+  if (items.length && !opts.returnEachLine) {
+    for (const item of items) {
+      const end = offsetOf(item.end)
+      regions.push({ start: contentStart(markdown, offsetOf(item.start), end), end, markerStart: -1 })
+    }
+    regions.sort((a, b) => a.start - b.start)
+    let last = 0
+    for (const span of regions) {
+      if (span.start < regions[last]!.end)
+        regions[last]!.end = Math.max(regions[last]!.end, span.end)
+      else
+        regions[++last] = span
+    }
+    regions.length = last + 1
+  }
+  yield* chunkSections(markdown, sections, codes, opts, regions, !!items.length)
 }
 
 /** Content between two split points, with the heading hierarchy that owns it. */

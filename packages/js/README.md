@@ -356,7 +356,7 @@ const markdown = htmlToMarkdown(html, {
 |---|---|---|---|
 | `origin` | `string` | `undefined` | Origin URL for resolving relative image paths and internal links |
 | `plugins` | `Plugin[]` | `undefined` | Explicit conversion plugins, applied in array order |
-| `tagOverrides` | `Record<string, TagOverride \| string>` | `undefined` | Custom tag output or aliases |
+| `tagOverrides` | `Record<string, TagOverride \| GroupedList \| string>` | `undefined` | Custom tag output or aliases |
 | `clean` | `Cleaner` | `undefined` | Cleanup rules from `clean()` in `@mdream/js/clean` (see [CleanOptions](#cleanoptions)). Streams apply them too. With `fragments`, a stream yields all output at the end. |
 | `wrapWidth` | `number` | `undefined` | Hard-wrap prose at this many characters on word boundaries |
 
@@ -367,7 +367,7 @@ Any other key throws a `TypeError` that names the key.
 By default, Markdown output keeps the HTML wrappers. To turn terms into bullets, pass the exported preset.
 
 ```ts
-import { definitionList, htmlToMarkdown } from '@mdream/js/grouped'
+import { definitionList, htmlToMarkdown } from '@mdream/js'
 
 const html = '<dl><dt>Since:</dt><dd>1.2</dd><dt>Parameters:</dt><dd>name</dd><dd>age</dd></dl>'
 htmlToMarkdown(html, { tagOverrides: definitionList })
@@ -380,8 +380,8 @@ htmlToMarkdown(html, { tagOverrides: definitionList })
   - age
 ```
 
-Import `streamHtmlToMarkdown` or `htmlToMarkdownSplitChunks` from the same entry for streams or chunks.
-The default converter stays independent of the grouping code.
+For streams, pass the same options to `streamHtmlToMarkdown`.
+For chunks, import `htmlToMarkdownSplitChunks` from `@mdream/js/splitter`.
 
 The preset is plain data. Use the same object in JSON or change individual child rules.
 
@@ -407,16 +407,7 @@ const definitionList = {
 If you supply plugins, including the minimal preset, the converter skips grouping.
 Plugins receive the original HTML. Ordinary tag overrides still apply.
 To combine filtering and grouping, filter the HTML in your application first.
-Then use the grouped converter without plugins, or pass the filtered HTML to the standalone helper.
-
-```ts
-import { createHtmlGrouper, definitionList } from '@mdream/js/grouped'
-
-const feed = createHtmlGrouper(definitionList)
-const listHtml = feed(filteredHtml, true)
-```
-
-Use one helper per document. For streams, call `feed(chunk)` for each chunk and finish with `feed('', true)`.
+Then pass the filtered HTML to `htmlToMarkdown` without plugins.
 
 Explicit child overrides take precedence over grouping.
 Each label must contain only inline content and have at least one body.
@@ -424,8 +415,8 @@ If a group fails these rules or contains unlisted direct children, the whole con
 The preset also skips table cells and preformatted text.
 Inline containers inside paragraphs keep their original markup. An HTML list would close the paragraph early.
 
-Streams hold a candidate until its closing tag. Containers over 1 MiB or reaching 64 open elements keep the default rendering.
-A single markup token over 1 MiB disables grouping for the rest of the input.
+Streams buffer parsed events only inside a matching container.
+The converter falls back to normal rendering at 64 open elements or a 1 MiB event budget.
 
 ### `TagOverride`
 

@@ -1,413 +1,218 @@
 import type { GroupedList } from './grouped-list'
-import type { TagOverride } from './types'
+import type { ParseState } from './parse'
+import type { ElementNode, EngineOptions, NodeEvent, TextNode } from './types'
+import { ELEMENT_NODE, NodeEventEnter, NodeEventExit, TAG_P, TAG_PRE, TAG_TD, TAG_TH, TagIdMap, TEXT_NODE } from './const'
 import { checkGroup } from './grouped-list'
-import { decodeHTMLEntities } from './utils'
+import { tagHandlers } from './tags'
 
-// Keep source offsets until the closing tag. A late invalid child must undo
-// the entire group, including any valid nested lists.
-interface Element {
-  name: string
-  start: number
-  body: number
-  close: number
-  end: number
-  children: Element[]
+interface Part {
+  node: ElementNode | TextNode
+  children: Part[]
+  closed?: boolean
+  label?: string
 }
-
-// No tag tables or scanner state on the default path.
-function createTagSets() {
-  const voidTags = new Set('area base br col embed hr img input keygen link meta param source track wbr'.split(' '))
-  const closesP = new Set('address article aside blockquote center dd details dialog div dl dt fieldset figcaption figure footer form h1 h2 h3 h4 h5 h6 header hr li main nav ol p pre section summary table ul'.split(' '))
-  const blocks = new Set([...closesP, 'caption', 'hgroup', 'menu', 'tbody', 'td', 'tfoot', 'th', 'thead', 'tr'])
-  const opaque = new Set(['script', 'style', 'textarea', 'title', 'iframe', 'xmp', 'plaintext', 'noscript', 'noembed', 'datalist', 'noframes'])
-  const excluded = new Set(['td', 'th', 'pre'])
-  const paragraphScopes = new Set(['button', 'template', 'html', 'caption', 'td', 'th'])
-  return { voidTags, blocks, closesP, opaque, excluded, paragraphScopes }
-}
-
-let tags: ReturnType<typeof createTagSets> | undefined
-const maxBytes = 1024 * 1024
 
 function style(name: string) {
   return name === 'b' ? 'strong' : name === 'i' ? 'em' : name
 }
 
-function wrap(tag: string, body: string) {
-  return `<${tag}>${body}</${tag}>`
-}
+type Handler = (event: NodeEvent) => void
 
-function render(source: string, root: Element, rules: Map<string, GroupedList>): string {
-  function mapped(el: Element, tag: string, value: string) {
-    const attrs = source.slice(el.start + 1 + el.name.length, el.body - 1)
-    return `<${tag}${attrs}>${value}</${tag}>`
-  }
-
-  const { excluded, opaque } = tags!
-  function inline(element: Element): boolean {
-    return !rules.has(element.name) && !tags!.blocks.has(element.name) && element.children.every(inline)
-  }
-
-  function original(el: Element) {
-    return source.slice(el.start, el.end)
-  }
-
-  function content(el: Element, emphasis = '', paragraphs = false): string {
-    // A generated list would close its paragraph.
-    if (el.name === 'p')
-      return source.slice(el.body, el.close)
-    let at = el.body
-    let result = ''
-    let run = ''
-    for (const child of el.children) {
-      run += source.slice(at, child.start)
-      at = child.end
-      const block = paragraphs && !inline(child)
-      if (block) {
-        if (run.trim())
-          result += wrap('p', run.trim())
-        run = ''
-      }
-      if (excluded.has(child.name) || opaque.has(child.name)) {
-        run += original(child)
-      }
-      else if (rules.has(child.name)) {
-        const nested = list(child, rules.get(child.name)!)
-        run += nested ?? (block ? wrap('p', original(child)) : original(child))
-      }
-      // Keep text nodes separate so adjacent fragments cannot form a tag or entity.
-      else if (emphasis && style(child.name) === emphasis && child.body === child.start + child.name.length + 2) {
-        run += wrap('span', content(child, emphasis))
-      }
-      else if (child.children.length) {
-        run += source.slice(child.start, child.body) + content(child, emphasis) + source.slice(child.close, child.end)
-      }
-      else {
-        run += original(child)
-      }
-      if (block) {
-        result += run
-        run = ''
-      }
-    }
-    run += source.slice(at, el.close)
-    return result + (paragraphs ? run.trim() ? wrap('p', run.trim()) : '' : run)
-  }
-
-  function visible(el: Element): string {
-    let at = el.body
-    let text = ''
-    for (const child of el.children) {
-      text += decodeHTMLEntities(source.slice(at, child.start))
-      // Test visibility separately so Markdown delimiters never become part of the suffix.
-      if (child.name !== 'script' && child.name !== 'style' && child.close > child.body) {
-        text += visible(child)
-      }
-      at = child.end
-    }
-    return text + decodeHTMLEntities(source.slice(at, el.close))
-  }
-
-  function list(el: Element, rule: GroupedList): string | undefined {
-    const { groupBy, tagOverrides: children } = rule
-    const labelTag = children[groupBy] as string
-    const parts = el.children.filter(child => child.name !== '!--')
-    let at = el.body
-    for (const child of el.children) {
-      if (source.slice(at, child.start).trim() || (child.name !== '!--' && !Object.hasOwn(children, child.name)))
-        return
-      at = child.end
-    }
-    if (!parts.length || source.slice(at, el.close).trim())
-      return
-    let items = ''
-    for (let i = 0; i < parts.length;) {
-      const label = parts[i++]!
-      if (label.name !== groupBy || !label.children.every(inline))
-        return
-      const first = i
-      while (i < parts.length && parts[i]!.name !== groupBy)
-        i++
-      if (i === first)
-        return
-      const title = content(label, style(labelTag)).trim()
-      let item = mapped(label, labelTag, title)
-      let bullets = ''
-      for (let j = first; j < i; j++) {
-        const body = parts[j]!
-        const target = children[body.name]!
-        if (typeof target !== 'string' && i === first + 1) {
-          const block = !body.children.every(inline)
-          let value = content(body, '', block).trim()
-          if (!block) {
-            const sep = target.joinSingle
-            const suffix = sep.trimEnd()
-            const join = visible(label).trimEnd().endsWith(suffix) ? sep.slice(suffix.length) : sep
-            value = join.replaceAll('&', '&amp;').replaceAll('<', '&lt;') + value
-          }
-          item += body.body - body.start > body.name.length + 2 ? mapped(body, block ? 'div' : 'span', value) : value
-        }
-        else if (target === 'li' || typeof target !== 'string') {
-          bullets += mapped(body, 'li', content(body))
-        }
-        else {
-          if (bullets) {
-            item += wrap('ul', bullets)
-            bullets = ''
-          }
-          item += mapped(body, target, content(body))
-        }
-      }
-      items += wrap('li', item + (bullets ? wrap('ul', bullets) : ''))
-    }
-    return mapped(el, rule.as, items)
-  }
-  return list(root, rules.get(root.name)!) ?? source
-}
-
-export type Overrides = Record<string, TagOverride | GroupedList | string>
-
-/** Group HTML after any application filtering. Flush the last chunk with feed('', true). */
-export function createHtmlGrouper(overrides: Overrides) {
-  return prepareGroups<TagOverride>(overrides, true).feed ?? ((html: string) => html)
-}
-
-export function prepareGroups<T extends { enter?: string, exit?: string }>(
-  overrides: Record<string, T | GroupedList | string> = {},
-  enabled: boolean,
-  ranges?: [number, number][],
-) {
-  let rules: Map<string, GroupedList> | undefined
-  let ordinary: Record<string, string | T> | undefined
-  for (const [name, rule] of Object.entries(overrides)) {
-    if (typeof rule === 'string' || !('groupBy' in rule)) {
-      ordinary ??= Object.create(null) as Record<string, string | T>
-      ordinary[name] = rule
-    }
-    else if (enabled) {
+/** Hold parsed events only inside a candidate. The renderer sees either all original events or a complete list. */
+export function groupEvents(overrides: NonNullable<EngineOptions['tagOverrides']>, state: ParseState, render: Handler, item?: (enter: boolean) => void): Handler {
+  const rules = new Map<string, GroupedList>()
+  for (const name in overrides) {
+    const rule = overrides[name]
+    if (rule && typeof rule !== 'string' && 'groupBy' in rule) {
       checkGroup(rule)
-      if (!Object.keys(rule.tagOverrides).some(child => Object.hasOwn(overrides, child)))
-        (rules ??= new Map()).set(name, rule)
+      if (!Object.keys(rule.tagOverrides).some(key => Object.hasOwn(overrides, key)))
+        rules.set(name, rule)
     }
   }
-  return { feed: rules && scanner(rules, ranges), tagOverrides: ordinary }
-}
-
-function scanner(rules: Map<string, GroupedList>, ranges?: [number, number][]) {
-  const { voidTags, opaque, closesP, paragraphScopes } = tags ??= createTagSets()
-  let source = ''
-  let cursor = 0
-  let quote = 0
-  let beforeValue = false
-  let unquoted = false
-  let scanned = 0
-  let passthrough = false
-  let held = ''
-  let raw = ''
-  let blocked = 0
-  let paragraph = false
-  const scopes: string[] = []
-  let cell = false
-  const tables: boolean[] = []
-  let root = ''
-  let depth = 0
-  let invalid = false
-  const stack: Element[] = []
+  if (!rules.size)
+    return render
+  state.finalizing = false
+  if (!state.tagOverrideHandlers?.size)
+    state.tagOverrideHandlers = undefined
+  const depth = state.depthMap
+  const stack: Part[] = []
+  let size = 0
   const encoder = new TextEncoder()
 
-  function tagEnd(start: number): number {
-    if (source.startsWith('<!--', start)) {
-      for (let i = Math.max(start + 4, scanned); i < source.length; i++) {
-        if (source[i] === '>' && (i === start + 4 || source.endsWith('--', i) || source.endsWith('--!', i)))
-          return i + 1
-      }
-      scanned = source.length
-      return -1
-    }
-    for (let i = Math.max(start + 1, scanned); i < source.length; i++) {
-      const c = source.charCodeAt(i)
-      if (quote) {
-        if (c === quote)
-          quote = 0
-      }
-      else if (c === 62) {
-        return i + 1
-      }
-      else if (c === 32 || c === 9 || c === 10 || c === 12 || c === 13) {
-        unquoted = false
-      }
-      else if (beforeValue) {
-        beforeValue = false
-        if (c === 34 || c === 39)
-          quote = c
-        else
-          unquoted = true
-      }
-      else if (!unquoted && c === 61) {
-        beforeValue = true
-      }
-    }
-    scanned = source.length
-    return -1
+  function inline(part: Part): boolean {
+    const node = part.node
+    return !('name' in node) || node.excludedFromMarkdown || node.tagHandler?.excludesTextNodes
+      || (!rules.has(node.name) && (node.tagHandler?.isInline ?? node.tagId === undefined) && part.children.every(inline))
   }
 
-  function feed(data: string, final = false) {
-    if (passthrough)
-      return data
-    // Scan only the unfinished token and the new input. Element offsets include held markup.
-    source += data
-    let output = ''
-    while (cursor < source.length) {
-      const start = source.indexOf('<', cursor)
-      if (start === -1) {
-        cursor = source.length
-        break
+  function visible(part: Part): string {
+    const node = part.node
+    if (node.excludedFromMarkdown || node.tagHandler?.excludesTextNodes)
+      return ''
+    return 'value' in node ? node.value : part.children.map(visible).join('')
+  }
+
+  function wrap(name: string, children: Part[]): Part {
+    const id = TagIdMap[name as keyof typeof TagIdMap]
+    return { node: { type: ELEMENT_NODE, name, attributes: {}, depth: 0, index: 0, tagId: id, tagHandler: tagHandlers[id], depthMap: depth }, children, closed: true }
+  }
+
+  function list(part: Part, rule: GroupedList): Part | undefined {
+    const { groupBy, tagOverrides: targets } = rule
+    const rows: Part[] = []
+    let label: Part | undefined
+    let bodies: Part[] = []
+    function finish() {
+      if (!label || !bodies.length || !label.children.every(inline))
+        return false
+      const title = targets[groupBy] as string
+      const heading = wrap(title, label.children)
+      heading.label = style(title)
+      const parts = [heading]
+      let run: Part[] | undefined
+      function append(name: string, child: Part) {
+        if (!run)
+          parts.push(wrap(name, run = []))
+        run.push(child)
       }
-      cursor = start
-      if (start + 1 === source.length)
-        break
-      const close = source[start + 1] === '/'
-      const nameStart = start + (close ? 2 : 1)
-      if (nameStart === source.length)
-        break
-      if (raw) {
-        if (!close || source.slice(nameStart, nameStart + raw.length).toLowerCase() !== raw) {
-          if (close && source.length - nameStart < raw.length)
-            break
-          cursor++
-          continue
-        }
-      }
-      if (!/[a-z!?]/i.test(source[nameStart]!)) {
-        cursor++
-        continue
-      }
-      const end = tagEnd(start)
-      // Keep both incomplete tokens and the outer HTML context bounded.
-      if (scopes.length + tables.length >= 64 || (end < 0 ? source.length : end) - start > maxBytes
-        || (end - start > maxBytes / 3 && encoder.encode(source.slice(start, end)).length > maxBytes)) {
-        passthrough = true
-        const rest = output + held + source
-        held = source = ''
-        stack.length = 0
-        return rest
-      }
-      if (end < 0)
-        break
-      scanned = 0
-      cursor = end
-      const name = source.startsWith('<!--', start) ? '!--' : source.slice(nameStart, end - 1).split(/[\t\n\f\r /]/, 1)[0]!.toLowerCase()
-      const single = !close && (name === '!--' || voidTags.has(name) || (!unquoted && source[end - 2] === '/'))
-      beforeValue = unquoted = false
-      if (raw && name !== raw)
-        continue
-      if (opaque.has(name) && !single)
-        raw = close ? '' : name
-      // A block inside a button or template cannot close the outer paragraph.
-      // Leave that subtree intact until the matching scope ends.
-      if (!root && paragraph) {
-        if (!single && paragraphScopes.has(name)) {
-          if (!close)
-            scopes.push(name)
-          else if (scopes.at(-1) === name)
-            scopes.pop()
-          continue
-        }
-        if (scopes.length)
-          continue
-      }
-      if (name === 'table' && !single) {
-        if (close)
-          cell = tables.pop() ?? false
-        else
-          tables.push(cell)
-      }
-      if (name === 'tr' || name === 'td' || name === 'th')
-        cell = !close && !single && name !== 'tr'
-      if (name === 'pre' && !single)
-        blocked = Math.max(0, blocked + (close ? -1 : 1))
-      if (name === 'p')
-        paragraph = !close && !single
-      else if (paragraph && !close && closesP.has(name))
-        paragraph = false
-      if (!root) {
-        if (blocked || cell || close || single || (paragraph && name !== 'p') || !rules.has(name))
-          continue
-        output += source.slice(0, start)
-        source = source.slice(start)
-        cursor -= start
-        root = name
-        invalid = false
-      }
-      const position = held.length + cursor
-      const offset = position - (end - start)
-      if (name === root && !single)
-        depth += close ? -1 : 1
-      if (stack.length >= 64 || position > maxBytes)
-        invalid = true
-      if (!invalid) {
-        let parent = stack.at(-1)
-        if (parent && (parent.name === 'p' || parent.name === 'li')
-          && (close ? stack.at(-2)?.name === name : parent.name === 'p' ? closesP.has(name) : name === 'li')) {
-          parent.close = parent.end = offset
-          stack.pop()
-          parent = stack.at(-1)
-        }
-        // Only the HTML grammar can imply a close. A rule cannot end an excluded ancestor.
-        if (parent && (parent.name === 'dt' || parent.name === 'dd')
-          && (close ? stack.at(-2)?.name === name : name === 'dt' || name === 'dd')) {
-          parent.close = parent.end = offset
-          stack.pop()
-          parent = stack.at(-1)
-        }
-        if (close) {
-          if (!parent || parent.name !== name) {
-            invalid = true
+      for (const body of bodies) {
+        const target = targets[(body.node as ElementNode).name]!
+        if (typeof target !== 'string' && bodies.length === 1) {
+          if (body.children.every(inline)) {
+            const sep = target.joinSingle
+            const suffix = sep.trimEnd()
+            const value = visible(label).trimEnd().endsWith(suffix) ? sep.slice(suffix.length) : sep
+            if (value)
+              parts.push({ node: { type: TEXT_NODE, value, depth: 0, index: 0, containsWhitespace: true }, children: [] })
+            for (const child of body.children)
+              parts.push(child)
           }
           else {
-            parent.close = offset
-            parent.end = position
-            stack.pop()
-            if (!depth) {
-              const html = held + source.slice(0, cursor)
-              const mapped = encoder.encode(html).length <= maxBytes ? render(html, parent, rules) : html
-              if (ranges && mapped !== html)
-                ranges.push([output.length, output.length + mapped.length])
-              output += mapped
+            for (const child of body.children) {
+              if (inline(child)) {
+                if (run || !('value' in child.node) || child.node.value.trim())
+                  append('p', child)
+              }
+              else {
+                run = undefined
+                parts.push(child)
+              }
             }
           }
         }
+        else if (typeof target !== 'string' || target === 'li') {
+          append('ul', wrap('li', body.children))
+        }
         else {
-          const element: Element = { name, start: offset, body: position, close: position, end: position, children: [] }
-          parent?.children.push(element)
-          if (!single)
-            stack.push(element)
+          run = undefined
+          parts.push(wrap(target, body.children))
         }
       }
-      if (!depth) {
-        if (invalid)
-          output += held + source.slice(0, cursor)
-        held = ''
-        source = source.slice(cursor)
-        cursor = 0
-        root = ''
-        stack.length = 0
+      rows.push(wrap('li', parts))
+      return true
+    }
+    for (const child of part.children) {
+      const node = child.node
+      if ('value' in node) {
+        if (node.value.trim())
+          return
+      }
+      else if (node.excludedFromMarkdown || node.tagHandler?.excludesTextNodes || node.tagHandler?.isNonNesting) {
+        return
+      }
+      else if (node.name === groupBy) {
+        if (label && !finish())
+          return
+        label = child
+        bodies = []
+      }
+      else if (label && Object.hasOwn(targets, node.name)) {
+        bodies.push(child)
+      }
+      else {
+        return
       }
     }
-    if (final)
-      return output + held + source
-    if (root && held.length + source.length > maxBytes)
-      invalid = true
-    if (root && !invalid) {
-      held += source.slice(0, cursor)
+    return finish() ? wrap(rule.as, rows) : undefined
+  }
+
+  function emit(part: Part, parent: ElementNode | null | undefined, index: number, group: boolean, emphasis = '', root = false) {
+    const source = part.node
+    let mapped: Part | undefined
+    if (group && 'name' in source && source.depth && !source.excludedFromMarkdown) {
+      const rule = rules.get(source.name)
+      if (rule)
+        mapped = list(part, rule)
+      if (rule && !mapped)
+        group = false
+      if (emphasis && style(source.name) === emphasis)
+        mapped = wrap('span', part.children)
+    }
+    const { node, children, closed } = mapped ?? part
+    if (part.label) {
+      const last = children.at(-1)?.node
+      if (last && 'value' in last)
+        last.value = last.value.trimEnd()
+    }
+    node.parent = parent
+    node.depth = (parent?.depth ?? 0) + 1
+    node.index = index
+    if ('name' in node && node.tagId !== undefined)
+      depth[node.tagId]!++
+    render({ type: NodeEventEnter, node })
+    if ('name' in node) {
+      const generated = root && mapped
+      const label = part.label ?? emphasis
+      for (let i = 0; i < children.length; i++) {
+        if (generated)
+          item?.(true)
+        emit(children[i]!, node, i, group && node.tagId !== TAG_PRE && node.tagId !== TAG_TD && node.tagId !== TAG_TH, label)
+        if (generated)
+          item?.(false)
+      }
+      if (closed) {
+        if (node.tagId !== undefined)
+          depth[node.tagId]!--
+        render({ type: NodeEventExit, node })
+      }
+    }
+  }
+
+  return (event) => {
+    const node = event.node as ElementNode | TextNode
+    if (!stack.length) {
+      if (event.type !== NodeEventEnter || node.type !== ELEMENT_NODE || !rules.has((node as ElementNode).name) || node.excludedFromMarkdown
+        || depth[TAG_PRE] || depth[TAG_TD] || depth[TAG_TH] || (depth[TAG_P] && (node as ElementNode).tagId !== TAG_P)) {
+        return render(event)
+      }
+      size = 0
+    }
+    const root = stack[0]
+    if (event.type === NodeEventEnter) {
+      const part: Part = { node, children: [] }
+      stack.at(-1)?.children.push(part)
+      if ('name' in node) {
+        stack.push(part)
+        size += 64 + node.name.length
+        for (const key in node.attributes)
+          size += key.length + node.attributes[key]!.length
+      }
+      else {
+        size += encoder.encode(node.value).length
+      }
     }
     else {
-      output += held + source.slice(0, cursor)
-      held = ''
+      stack.pop()!.closed = true
     }
-    source = source.slice(cursor)
-    scanned = Math.max(0, scanned - cursor)
-    cursor = 0
-    return output
+    if (stack.length && stack.length < 64 && size <= 1024 * 1024)
+      return
+    const first = root ?? stack[0]!
+    for (const part of stack) {
+      const id = (part.node as ElementNode).tagId
+      if (id !== undefined)
+        depth[id]!--
+    }
+    emit(first, first.node.parent, first.node.index, !stack.length && !state.finalizing, '', true)
+    stack.length = 0
   }
-  return feed
 }

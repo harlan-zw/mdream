@@ -19,7 +19,6 @@ let stub = false
 export default defineBuildConfig({
   entries: [
     { type: 'bundle', input: './src/index.ts', rolldown },
-    { type: 'bundle', input: './src/grouped.ts', rolldown },
     { type: 'bundle', input: './src/browser.ts', rolldown: rolldownWasm },
     { type: 'bundle', input: './src/browser-markdown.ts', rolldown: rolldownWasm },
     // The root `browser` condition; no export condition reads its types.

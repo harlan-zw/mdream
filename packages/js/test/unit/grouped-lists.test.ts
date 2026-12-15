@@ -1,4 +1,5 @@
-import { htmlToMarkdown, htmlToMarkdownSplitChunks, streamHtmlToMarkdown, definitionList as tagOverrides } from '@mdream/js/grouped'
+import { htmlToMarkdown, streamHtmlToMarkdown, definitionList as tagOverrides } from '@mdream/js'
+import { htmlToMarkdownSplitChunks } from '@mdream/js/splitter'
 import { expect, it } from 'vitest'
 
 it('retains headings in unrelated lists', () => {
@@ -28,9 +29,9 @@ it('releases the input reader when the caller stops early', async () => {
       controller.enqueue('<p>Before</p><p>Next</p><dl><dt>Term</dt>')
     },
   })
-  const result = streamHtmlToMarkdown(input, { tagOverrides })
+  const result = streamHtmlToMarkdown(input, { tagOverrides })[Symbol.asyncIterator]()
   expect((await result.next()).value).toContain('Before')
-  await result.return()
+  await result.return?.()
   expect(input.locked).toBe(false)
 })
 

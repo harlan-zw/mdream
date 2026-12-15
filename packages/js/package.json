@@ -34,10 +34,6 @@
       },
       "default": "./dist/index.mjs"
     },
-    "./grouped": {
-      "types": "./dist/grouped.d.mts",
-      "default": "./dist/grouped.mjs"
-    },
     "./text": {
       "types": "./dist/text.d.mts",
       "import": {

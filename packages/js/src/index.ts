@@ -1,5 +1,6 @@
 import type { ParseState } from './parse'
 import type { MdreamOptions, NodeEvent } from './types'
+import { groupEvents } from './grouping'
 import { createMarkdownProcessor } from './markdown-processor'
 import { assertEngineOptions, checkClean } from './option-shape'
 import { finalizeParse, parseHtmlStream } from './parse'
@@ -26,9 +27,11 @@ export function htmlToMarkdown(html: string, options: Partial<MdreamOptions> = {
     plainText: false,
     urlBaseTarget: processor.state,
   }
-  const handleEvent: (event: NodeEvent) => void = plugins.length
+  let handleEvent: (event: NodeEvent) => void = plugins.length
     ? event => processPluginsForEvent(event, plugins, processor.state, processor.processEvent, processor.skipEvent)
     : processor.processEvent
+  if (options.tagOverrides && !plugins.length)
+    handleEvent = groupEvents(options.tagOverrides, parseState, handleEvent)
   const leftover = parseHtmlStream(html, parseState, handleEvent)
   finalizeParse(leftover, parseState, handleEvent)
   endPlugins(plugins, processor.state)
@@ -48,6 +51,7 @@ export function streamHtmlToMarkdown(
 }
 
 export { ELEMENT_NODE, NodeEventEnter, NodeEventExit, TEXT_NODE } from './const'
+export { definitionList, type GroupedList } from './grouped-list'
 export { createPlugin } from './pluggable/plugin'
 export type { ExtractedElement } from './plugins/extraction'
 export type { MdreamOptions } from './types'

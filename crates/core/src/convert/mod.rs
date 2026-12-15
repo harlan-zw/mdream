@@ -44,6 +44,7 @@ macro_rules! plain_text {
   };
 }
 
+pub(crate) mod grouping;
 mod html_output;
 mod output;
 mod parse;
@@ -1408,6 +1409,7 @@ pub struct ConvertState {
   /// tag_id -> index into `tag_overrides`; `NO_OVERRIDE` means no key. Boxed:
   /// held inline it costs the override-free path more than the scan it replaces.
   override_idx: Option<Box<[u8; MAX_TAG_ID]>>,
+  groups: Option<Box<grouping::Groups>>,
 }
 
 /// `override_idx` slot for a tag no override key names. Doubles as the
@@ -1568,6 +1570,7 @@ impl ConvertState {
       override_fast_ok: false,
       li_slot_free: true,
       override_idx: None,
+      groups: None,
       attrs_force_all: false,
       attr_extra_mask: ATTR_NONE,
 
@@ -3224,6 +3227,9 @@ impl ConvertState {
         );
         self.complete_text_node(&mut buf);
       }
+    }
+    if !MARKDOWN_ONLY_EDGE && self.groups.is_some() {
+      self.abort_group();
     }
     while !self.stack.is_empty() {
       self.close_node();

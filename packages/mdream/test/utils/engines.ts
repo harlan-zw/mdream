@@ -1,15 +1,12 @@
 import type { EngineOptions, MdreamOptions, TransformPlugin } from '@mdream/js'
-import type { GroupedOptions } from '@mdream/js/grouped'
 import type { FrontmatterPluginOptions } from '@mdream/js/plugins'
 import type { ExtractedElement, MdreamOptions as RustMdreamOptions } from '../../src'
 import { htmlToMarkdown as jsHtmlToMarkdown, streamHtmlToMarkdown as jsStreamHtmlToMarkdown } from '@mdream/js'
 import { clean } from '@mdream/js/clean'
-import * as jsGrouped from '@mdream/js/grouped'
 import { htmlToSafeHtml as jsHtmlToSafeHtml, streamHtmlToSafeHtml as jsStreamHtmlToSafeHtml } from '@mdream/js/html'
 import { extractionPlugin, filterPlugin, frontmatterPlugin, isolateMainPlugin, tailwindPlugin } from '@mdream/js/plugins'
 import { htmlToText as jsHtmlToText, streamHtmlToText as jsStreamHtmlToText } from '@mdream/js/text'
 import { htmlToMarkdown as _rustHtmlToMarkdown, streamHtmlToMarkdown as _rustStreamHtmlToMarkdown } from '../../src'
-import * as rustGrouped from '../../src/grouped'
 
 interface TestBuiltinPlugins {
   filter?: {
@@ -21,7 +18,7 @@ interface TestBuiltinPlugins {
   isolateMain?: boolean
   tailwind?: boolean
   extraction?: Record<string, (element: ExtractedElement) => void>
-  tagOverrides?: GroupedOptions['tagOverrides']
+  tagOverrides?: EngineOptions['tagOverrides']
 }
 
 interface TestOptions extends EngineOptions {
@@ -105,15 +102,10 @@ function toJsOptions(options?: TestOptions): MdreamOptions {
 }
 
 function rustHtmlToMarkdown(html: string, options?: TestOptions): string {
-  return (hasGroupedOverrides(options) ? rustGrouped.htmlToMarkdown : _rustHtmlToMarkdown)(html, toFlatOptions(options))
+  return _rustHtmlToMarkdown(html, toFlatOptions(options))
 }
 function rustStreamHtmlToMarkdown(htmlStream: ReadableStream<Uint8Array | string> | null, options?: TestOptions): AsyncIterable<string> {
-  return (hasGroupedOverrides(options) ? rustGrouped.streamHtmlToMarkdown : _rustStreamHtmlToMarkdown)(htmlStream, toFlatOptions(options))
-}
-
-function hasGroupedOverrides(options?: TestOptions) {
-  const overrides = !Array.isArray(options?.plugins) && options?.plugins?.tagOverrides
-  return overrides && Object.values(overrides).some(rule => typeof rule === 'object' && rule && 'groupBy' in rule)
+  return _rustStreamHtmlToMarkdown(htmlStream, toFlatOptions(options))
 }
 
 function jsConvert(html: string, options?: TestOptions): string {
@@ -122,7 +114,7 @@ function jsConvert(html: string, options?: TestOptions): string {
     return jsHtmlToText(html, conversionOptions)
   if (options?.format === 'html')
     return jsHtmlToSafeHtml(html, conversionOptions)
-  return (hasGroupedOverrides(options) ? jsGrouped.htmlToMarkdown : jsHtmlToMarkdown)(html, conversionOptions)
+  return jsHtmlToMarkdown(html, conversionOptions)
 }
 
 function jsStreamConvert(htmlStream: ReadableStream<Uint8Array | string> | null, options?: TestOptions): AsyncIterable<string> {
@@ -131,7 +123,7 @@ function jsStreamConvert(htmlStream: ReadableStream<Uint8Array | string> | null,
     return jsStreamHtmlToText(htmlStream, conversionOptions)
   if (options?.format === 'html')
     return jsStreamHtmlToSafeHtml(htmlStream, conversionOptions)
-  return (hasGroupedOverrides(options) ? jsGrouped.streamHtmlToMarkdown : jsStreamHtmlToMarkdown)(htmlStream, conversionOptions)
+  return jsStreamHtmlToMarkdown(htmlStream, conversionOptions)
 }
 
 /**

@@ -391,7 +391,7 @@ interface MdreamOptions {
   extraction?: Record<string, (element: ExtractedElement) => void>
 
   /** Override tag rendering behavior. String values act as aliases. */
-  tagOverrides?: Record<string, TagOverride | string>
+  tagOverrides?: Record<string, TagOverride | GroupedList | string>
 
   /**
    * Hard-wrap prose at this many characters, breaking on word boundaries.
@@ -421,7 +421,7 @@ interface EngineOptions {
   origin?: string
   /** Cleanup rules from clean() in @mdream/js/clean */
   clean?: Cleaner
-  tagOverrides?: Record<string, TagOverride | string>
+  tagOverrides?: Record<string, TagOverride | GroupedList | string>
 
   /**
    * Hard-wrap prose at this many characters, breaking on word boundaries.
@@ -577,7 +577,7 @@ interface FilterOptions {
 By default, Markdown output keeps the HTML wrappers. To turn terms into bullets, pass the exported preset.
 
 ```ts
-import { definitionList, htmlToMarkdown } from 'mdream/grouped'
+import { definitionList, htmlToMarkdown } from 'mdream'
 
 const html = '<dl><dt>Since:</dt><dd>1.2</dd><dt>Parameters:</dt><dd>name</dd><dd>age</dd></dl>'
 htmlToMarkdown(html, { tagOverrides: definitionList })
@@ -590,9 +590,8 @@ htmlToMarkdown(html, { tagOverrides: definitionList })
   - age
 ```
 
-For streams, import `streamHtmlToMarkdown` from the same Node entry. Text and HTML output stay unchanged.
-This entry groups the input in JavaScript before passing it to the native Rust converter.
-The JavaScript engine provides the same preset and Markdown converters in `@mdream/js/grouped`.
+Pass the same options to `streamHtmlToMarkdown`. Text and HTML output stay unchanged.
+The preset also works in `mdream/browser`, `mdream/edge`, `mdream/wasm` and `@mdream/js`.
 
 The preset is plain data. Use the same object in JSON or change individual child rules.
 
@@ -618,16 +617,7 @@ const definitionList = {
 If you enable `minimal`, `filter`, `extraction`, `isolateMain`, `frontmatter` or `tailwind`, the converter skips grouping.
 Plugins receive the original HTML. Ordinary tag overrides still apply.
 To combine filtering and grouping, filter the HTML in your application first.
-Then use the grouped converter without plugins, or pass the filtered HTML to the standalone helper.
-
-```ts
-import { createHtmlGrouper, definitionList } from 'mdream/grouped'
-
-const feed = createHtmlGrouper(definitionList)
-const listHtml = feed(filteredHtml, true)
-```
-
-Use one helper per document. For streams, call `feed(chunk)` for each chunk and finish with `feed('', true)`.
+Then pass the filtered HTML to `htmlToMarkdown` without plugins.
 
 Explicit child overrides take precedence over grouping.
 Each label must contain only inline content and have at least one body.
@@ -635,22 +625,9 @@ If a group fails these rules or contains unlisted direct children, the whole con
 The preset also skips table cells and preformatted text.
 Inline containers inside paragraphs keep their original markup. An HTML list would close the paragraph early.
 
-Streams hold a candidate until its closing tag. Containers over 1 MiB or reaching 64 open elements keep the default rendering.
-A single markup token over 1 MiB disables grouping for the rest of the input.
+Streams buffer parsed events only inside a matching container.
+The converter falls back to normal rendering at 64 open elements or a 1 MiB event budget.
 
-For browser or edge WASM, install `@mdream/js` and import only the HTML preprocessor.
-The WASM binary stays unchanged.
-
-```ts
-import { createHtmlGrouper, definitionList } from '@mdream/js/grouped'
-import { htmlToMarkdown } from 'mdream/browser'
-
-const feed = createHtmlGrouper(definitionList)
-const markdown = await htmlToMarkdown(feed('<dl><dt>Since:</dt><dd>1.2</dd></dl>', true))
-```
-
-Create one `feed` per document. For streams, pass each `feed(chunk)` to `stream.processChunk`.
-Pass `feed('', true)` to `stream.processChunk` before calling `stream.finish()`.
 ### Minimal Preset
 
 The `minimal` preset enables the following plugins together:
@@ -1079,7 +1056,7 @@ interface SplitterOptions {
   plugins?: Plugin[]
 
   /** Custom tag output or aliases */
-  tagOverrides?: Record<string, TagOverride | string>
+  tagOverrides?: Record<string, TagOverride | GroupedList | string>
 
   /** Cleanup rules from clean() in @mdream/js/clean */
   clean?: Cleaner

@@ -1,9 +1,8 @@
 import { readFileSync } from 'node:fs'
-import { createHtmlGrouper, htmlToMarkdown as groupedJs } from '@mdream/js/grouped'
+import { htmlToMarkdown as groupedJs } from '@mdream/js'
 import { withMinimalPreset } from '@mdream/js/preset/minimal'
 import { describe, expect, it } from 'vitest'
-import { definitionList } from '../../../src/grouped'
-import * as node from '../../../src/grouped'
+import { definitionList } from '../../../src/index'
 import * as native from '../../../src/index'
 import * as wasm from '../../../src/wasm'
 import { engines } from '../../utils/engines'
@@ -24,6 +23,9 @@ const javadoc = `<dl class="notes">
 </dl>`
 const examples = [
   [simple, '- **HTML**: Language'],
+  ['<dl><dt>A</dt><dd><p>bar</p> <ul><li>one</li></ul></dd></dl>', '- **A**\n\n  bar\n  - one'],
+  ['<dl><dt>Foo <strong class="x">bar</strong></dt><dd>Value</dd></dl>', '- **Foo bar**: Value'],
+  ['<dl><dt>Foo<template>:</template></dt><dd>Value</dd></dl>', '- **Foo**: Value'],
   ['<dl><dt>List<<strong>T</strong>></dt><dd>Value</dd></dl>', '- **List\\<T>**: Value'],
   ['<dl><dt>&am<b>p;</b></dt><dd>Value</dd></dl>', '- **\\&amp;**: Value'],
   ['<dl><dt>A&col<b>on;</b></dt><dd>Value</dd></dl>', '- **A\\&colon;**: Value'],
@@ -52,6 +54,17 @@ async function* bytes(html: string) {
 }
 
 describe.each(engines)('grouped lists $name', ({ engine }) => {
+  it.each(['template', 'title', 'script', 'style'])('preserves excluded %s children in custom groups', async (name) => {
+    const html = `<section><h3>Hi</h3><${name}>secret</${name}></section>`
+    const section = { ...faqRules.section, tagOverrides: { h3: 'strong', [name]: 'p' } }
+    const opts = { plugins: { tagOverrides: { section } } }
+    const expected = engine.htmlToMarkdown(html)
+    expect(expected).not.toContain('secret')
+    expect(engine.htmlToMarkdown(html, opts)).toBe(expected)
+    const stream = engine.streamHtmlToMarkdown(ReadableStream.from(bytes(html)), opts)
+    expect((await Array.fromAsync(stream)).join('')).toBe(expected)
+  })
+
   it('passes original HTML to plugins even for unrelated selectors', async () => {
     const html = `<main>${simple}</main>`
     const expected = engine.htmlToMarkdown(html, { plugins: { filter } })
@@ -141,14 +154,14 @@ describe.each(engines)('grouped lists $name', ({ engine }) => {
 it('preserves the FAQ boundary in both minimal presets', () => {
   const expected = native.htmlToMarkdown(faq, { minimal: true })
   expect(expected).toContain('Why?')
-  expect(node.htmlToMarkdown(faq, { minimal: true, tagOverrides: faqRules })).toBe(expected)
+  expect(native.htmlToMarkdown(faq, { minimal: true, tagOverrides: faqRules })).toBe(expected)
   expect(groupedJs(faq, { ...withMinimalPreset(), tagOverrides: faqRules })).toBe(expected)
-  expect(node.htmlToMarkdown(faq, { minimal: true, isolateMain: false, tagOverrides: faqRules })).toBe(native.htmlToMarkdown(faq, { minimal: true, isolateMain: false }))
+  expect(native.htmlToMarkdown(faq, { minimal: true, isolateMain: false, tagOverrides: faqRules })).toBe(native.htmlToMarkdown(faq, { minimal: true, isolateMain: false }))
 })
 
 it('retains the native byte stream BOM policy', async () => {
   const input = () => ReadableStream.from(bytes('\uFEFF<h1>Title</h1>'))
-  const converted = await Array.fromAsync(node.streamHtmlToMarkdown(input(), { tagOverrides: definitionList }))
+  const converted = await Array.fromAsync(native.streamHtmlToMarkdown(input(), { tagOverrides: definitionList }))
   const expected = await Array.fromAsync(native.streamHtmlToMarkdown(input()))
   expect(converted.join('')).toBe(expected.join(''))
 })
@@ -160,33 +173,21 @@ it('applies minimal exclusions before remapping containers or children', async (
   const opts = { minimal: true, tagOverrides: { nav, section } }
   const expected = native.htmlToMarkdown(html, { minimal: true })
   expect(expected).toContain('Keep')
-  expect(node.htmlToMarkdown(html, opts)).toBe(expected)
-  const stream = node.streamHtmlToMarkdown(ReadableStream.from(bytes(html)), opts)
+  expect(native.htmlToMarkdown(html, opts)).toBe(expected)
+  const stream = native.streamHtmlToMarkdown(ReadableStream.from(bytes(html)), opts)
   expect((await Array.fromAsync(stream)).join('')).toBe(expected)
-  expect(node.htmlToMarkdown(html, { ...opts, filter: false })).toContain('Hidden')
+  expect(native.htmlToMarkdown(html, { ...opts, filter: false })).toContain('Hidden')
 })
 
-it('groups separately after the application filters the HTML', () => {
-  const filtered = '<dl><dt>Name</dt><dd>public</dd></dl>'
-  for (const create of [node.createHtmlGrouper, createHtmlGrouper]) {
-    const feed = create(definitionList)
-    const html = feed(filtered.slice(0, 10)) + feed(filtered.slice(10)) + feed('', true)
-    expect(native.htmlToMarkdown(html)).toBe('- **Name**: public')
-  }
-  expect(node.htmlToMarkdown(simple, { filter: false, tagOverrides: definitionList })).toBe('- **HTML**: Language')
-})
-
-it('prepares a serialized preset for the unchanged WASM one-shot and streaming bindings', async () => {
+it('uses JSON tag overrides directly in WASM and streams', async () => {
   await wasm.default({ module_or_path: readFileSync(new URL('../../../wasm/mdream_edge_bg.wasm', import.meta.url)) })
   const tagOverrides = JSON.parse(JSON.stringify(definitionList))
   for (const [html, expected] of examples) {
-    const feed = createHtmlGrouper(tagOverrides)
-    expect(wasm.htmlToMarkdown(createHtmlGrouper(tagOverrides)(html, true))).toBe(expected)
-    const stream = new wasm.MarkdownStream({})
+    expect(wasm.htmlToMarkdown(html, { tagOverrides })).toBe(expected)
+    const stream = new wasm.MarkdownStream({ tagOverrides })
     let result = ''
     for (const char of html)
-      result += stream.processChunk(feed(char))
-    result += stream.processChunk(feed('', true))
+      result += stream.processChunk(char)
     expect(result + stream.finish()).toBe(expected)
     stream.free()
   }
@@ -210,7 +211,7 @@ it('accepts the same JSON fixtures in JS, NAPI and WASM', async () => {
   for (const { html, options, expected } of cases) {
     for (const { engine } of engines)
       expect(engine.htmlToMarkdown(html, { plugins: options })).toBe(expected)
-    expect(wasm.htmlToMarkdown(createHtmlGrouper(options.tagOverrides)(html, true))).toBe(expected)
+    expect(wasm.htmlToMarkdown(html, options)).toBe(expected)
   }
 })
 
@@ -271,12 +272,12 @@ describe.each(engines)('group boundaries $name', ({ engine }) => {
 })
 
 describe.each(engines)('oversized tag $name', ({ engine }) => {
-  it('disables grouping after an oversized token in any chunk layout', async () => {
+  it('still groups a following list after a large unrelated attribute', async () => {
     const head = '<div data-test="'
     const attribute = '🌱'.repeat(262144)
     const tail = `">test</div>${simple}`
     const html = head + attribute + tail
-    const expected = engine.htmlToMarkdown(html)
+    const expected = 'test\n\n- **HTML**: Language'
     expect(engine.htmlToMarkdown(html, options)).toBe(expected)
     const chunks = engine.streamHtmlToMarkdown(ReadableStream.from([head, attribute, tail]), options)
     expect((await Array.fromAsync(chunks)).join('')).toBe(expected)

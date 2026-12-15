@@ -166,18 +166,15 @@ fn backtick_fence_ends(s: &str) -> Vec<usize> {
   ends
 }
 
-#[cfg(any(test, feature = "grouped"))]
-fn starts_item(line: &str) -> bool {
-  let rest = line.trim_start_matches(|c: char| c.is_ascii_digit());
-  (line.starts_with("- ") || line.starts_with("* ") || line.starts_with("+ "))
-    || (rest.len() < line.len() && (rest.starts_with(". ") || rest.starts_with(") ")))
+/// Split markdown text into chunks based on headers, HRs, and size limits.
+pub fn split_markdown(markdown: &str, opts: &SplitterOptions) -> Vec<MarkdownChunk> {
+  split_items(markdown, opts, &[])
 }
 
-/// Split markdown text into chunks based on headers, HRs, and size limits.
-pub fn split_markdown(
+pub(crate) fn split_items(
   markdown: &str,
   opts: &SplitterOptions,
-  #[cfg(any(test, feature = "grouped"))] grouped: bool,
+  mut items: &[(usize, usize)],
 ) -> Vec<MarkdownChunk> {
   assert!(
     opts.chunk_overlap < opts.chunk_size,
@@ -311,71 +308,68 @@ pub fn split_markdown(
     *line_number += newline_count;
   };
 
-  #[cfg(any(test, feature = "grouped"))]
-  let mut item_end = 0;
+  let mut held_until = 0;
   for i in 0..line_count {
     let line = lines[i];
     let line_pos = line_starts[i];
-    #[cfg(any(test, feature = "grouped"))]
-    if grouped && !opts.return_each_line && !in_code_block {
-      if i < item_end {
-        continue;
-      }
-      if starts_item(line) {
-        item_end = i + 1;
-        while item_end < line_count
-          && (lines[item_end].starts_with("  ") || lines[item_end].is_empty())
-        {
-          item_end += 1;
-        }
-        let end = line_starts.get(item_end).copied().unwrap_or(markdown.len());
-        if end - last_chunk_end_position > opts.chunk_size {
-          if line_pos > last_chunk_end_position {
-            flush_chunk(
-              &mut chunks,
-              &mut last_chunk_end_position,
-              &mut last_split_position,
-              &mut line_number,
-              &mut current_chunk_code_language,
-              &header_hierarchy,
-              line_pos,
-              false,
-              opts.strip_headers,
-              0,
-            );
-          }
-          if end - line_pos >= opts.chunk_size {
-            flush_chunk(
-              &mut chunks,
-              &mut last_chunk_end_position,
-              &mut last_split_position,
-              &mut line_number,
-              &mut current_chunk_code_language,
-              &header_hierarchy,
-              end,
-              false,
-              opts.strip_headers,
-              0,
-            );
-          }
-        }
-        continue;
-      }
-      if item_end == i && item_end > 0 && line_pos > last_chunk_end_position {
-        flush_chunk(
-          &mut chunks,
-          &mut last_chunk_end_position,
-          &mut last_split_position,
-          &mut line_number,
-          &mut current_chunk_code_language,
-          &header_hierarchy,
-          line_pos,
-          false,
-          opts.strip_headers,
-          0,
-        );
-      }
+    if line_pos < held_until {
+      continue;
     }
+    let next_line = line_starts.get(i + 1).copied().unwrap_or(markdown.len());
+    if let Some(&(start, end)) = items.first()
+      && start < next_line
+    {
+      items = &items[1..];
+      held_until = end;
+      let after = line_starts.partition_point(|p| *p < end);
+      let item_end = line_starts.get(after).copied().unwrap_or(markdown.len());
+      if item_end.saturating_sub(last_chunk_end_position) > opts.chunk_size {
+        if line_pos > last_chunk_end_position {
+          flush_chunk(
+            &mut chunks,
+            &mut last_chunk_end_position,
+            &mut last_split_position,
+            &mut line_number,
+            &mut current_chunk_code_language,
+            &header_hierarchy,
+            line_pos,
+            false,
+            opts.strip_headers,
+            0,
+          );
+        }
+        if item_end.saturating_sub(line_pos) >= opts.chunk_size {
+          flush_chunk(
+            &mut chunks,
+            &mut last_chunk_end_position,
+            &mut last_split_position,
+            &mut line_number,
+            &mut current_chunk_code_language,
+            &header_hierarchy,
+            item_end,
+            false,
+            opts.strip_headers,
+            0,
+          );
+        }
+      }
+      continue;
+    }
+    if held_until != 0 && line_pos > last_chunk_end_position {
+      flush_chunk(
+        &mut chunks,
+        &mut last_chunk_end_position,
+        &mut last_split_position,
+        &mut line_number,
+        &mut current_chunk_code_language,
+        &header_hierarchy,
+        line_pos,
+        false,
+        opts.strip_headers,
+        0,
+      );
+    }
+    held_until = 0;
     let is_frontmatter = frontmatter_end_idx >= 0 && (i == 0 || i == frontmatter_end_idx as usize);
 
     // Code block tracking
@@ -571,7 +565,7 @@ pub fn html_to_format_chunks(
   format: OutputFormat,
 ) -> Vec<MarkdownChunk> {
   let output = crate::html_to_format(html, md_opts, format);
-  crate::splitter::split_markdown(&output, split_opts)
+  split_markdown(&output, split_opts)
 }
 
 #[cfg(test)]

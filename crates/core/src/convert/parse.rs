@@ -760,6 +760,12 @@ impl ConvertState {
     text_buffer: &mut String,
     completes_text_node: bool,
   ) {
+    if !MARKDOWN_ONLY_EDGE
+      && self.groups.is_some()
+      && self.group_text(text_buffer, completes_text_node)
+    {
+      return;
+    }
     let contains_non_whitespace = self.text_buffer_contains_non_whitespace;
     let contains_whitespace = self.text_buffer_contains_whitespace;
     let has_inline_gfm_hazard =
@@ -1136,7 +1142,7 @@ impl ConvertState {
   /// Whether a start tag of this element has no content. An `isSelfClosing`
   /// override decides; without one the handler does, aliases included.
   #[inline(always)]
-  fn tag_is_self_closing(
+  pub(super) fn tag_is_self_closing(
     &self,
     tag_name: &str,
     tag_id: Option<u8>,
@@ -1558,6 +1564,18 @@ impl ConvertState {
     tag.collapses_inner_white_space = h_collapses;
     tag.spacing = h_spacing;
 
+    if !MARKDOWN_ONLY_EDGE
+      && self.groups.as_ref().is_some_and(|g| g.accepts(tag_id))
+      && self.group_open(self_closing)
+    {
+      return OpeningTagResult {
+        complete: true,
+        new_position,
+        self_closing,
+        skip: false,
+      };
+    }
+    let tag = &mut self.stack[idx];
     let mut skip_node = false;
     let mut filter_excluded = false;
     let in_template = self.depth_map[TAG_TEMPLATE as usize] > 0;
@@ -1902,6 +1920,9 @@ impl ConvertState {
       return;
     }
 
+    if !MARKDOWN_ONLY_EDGE && self.groups.is_some() && self.group_close() {
+      return;
+    }
     let popping_index = self.stack.len() - 1;
     // Guard already checked above, but avoid panic on edge cases
     if !self.stack.retire() {

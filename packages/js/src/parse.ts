@@ -564,6 +564,8 @@ export function finalizeParse(
       processTextBuffer(text, state, handleEvent)
   }
   state.trailingText = undefined
+  if (state.finalizing === false)
+    state.finalizing = true
   while (state.currentNode) {
     closeNode(state.currentNode, state, handleEvent)
   }
@@ -633,6 +635,7 @@ export interface ParseOptions {
 }
 
 export interface ParseState {
+  finalizing?: boolean
   /** Map of tag names to their current nesting depth - uses TypedArray for performance */
   depthMap: Uint16Array
   /** Current overall nesting depth */

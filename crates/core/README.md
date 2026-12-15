@@ -50,7 +50,6 @@ let remaining = stream.finish();
 
 ### Definition lists
 
-Enable the `grouped` Cargo feature with `cargo add mdream --features grouped`.
 Use `GroupedLists::definition_list()` to convert terms and their definitions to Markdown list items.
 
 ```rust
@@ -67,11 +66,11 @@ The default keeps the HTML wrappers.
 
 One inline definition follows its term. Multiple definitions become nested bullets.
 A missing definition, consecutive terms, a block term or an unexpected direct child preserves the original list.
-The adapter skips table cells and preformatted text. Explicit child overrides win.
+The converter skips table cells and preformatted text. Explicit child overrides win.
 If you configure plugins besides tag overrides, the converter skips grouping.
-To combine filtering and grouping, filter HTML in your application before calling the grouped converter without plugins.
-Streams hold a complete candidate up to 1 MiB and fall back at 64 open elements.
-A single markup token over 1 MiB disables grouping for the rest of the input.
+If you need both, filter HTML before conversion.
+Streams buffer parsed events only inside a matching container.
+The converter falls back to normal rendering at 64 open elements or a 1 MiB event budget.
 
 ### CLI
 
