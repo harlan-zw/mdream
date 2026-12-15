@@ -2221,7 +2221,9 @@ impl ConvertState {
         pending.is_builtin,
         i,
         resume.self_closing,
-        pending.carry.budget.overflow,
+        Opening::Source {
+          overflow: pending.carry.budget.overflow,
+        },
       );
       if !result.skip {
         if result.self_closing {
@@ -4078,6 +4080,15 @@ fn keep_two_before(buf: &str, at: usize) -> usize {
 
 // Internal result structs
 // ========================================================================
+
+pub(crate) enum Opening {
+  Source {
+    overflow: bool,
+  },
+  /// Already balanced by the source parser. Replaying must not close a generated wrapper.
+  #[cfg(feature = "grouped")]
+  Replay,
+}
 
 pub(crate) struct OpeningTagResult {
   complete: bool,

@@ -1136,7 +1136,9 @@ impl ConvertState {
       is_builtin,
       scan.new_position,
       scan.self_closing,
-      scan.overflow,
+      Opening::Source {
+        overflow: scan.overflow,
+      },
     )
   }
 
@@ -1321,11 +1323,11 @@ impl ConvertState {
     is_builtin: bool,
     new_position: usize,
     self_closing: bool,
-    overflow: bool,
+    opening: Opening,
   ) -> OpeningTagResult {
     // A retained attribute outgrew `max_node_bytes`. Drop the tag whole, as an
     // over-cap tag always has; the children it would have wrapped still parse.
-    if overflow {
+    if matches!(opening, Opening::Source { overflow: true }) {
       self.truncated = true;
       self.attr_scratch.clear();
       return OpeningTagResult {
@@ -1352,11 +1354,13 @@ impl ConvertState {
       };
     }
 
+    let source = matches!(opening, Opening::Source { .. });
     // Browser recovery: a non-head start tag while <head> is still open means the
     // page never closed its head (no </head>/<body>). Auto-close head (and anything
     // wrongly opened inside it) so body content parses as flow content with normal
     // block spacing instead of inheriting head's whitespace collapsing.
-    if self.depth_map[TAG_HEAD as usize] > 0
+    if source
+      && self.depth_map[TAG_HEAD as usize] > 0
       && self.overflow_same_name_depth == 0
       && self.depth_map[TAG_TEMPLATE as usize] == 0
       && !is_head_content_tag(tag_id)
@@ -1385,6 +1389,7 @@ impl ConvertState {
     // mutates parser state or emits a premature close.
     if let Some(id) = tag_id
       && needs_implied_end_recovery(id)
+      && source
     {
       match id {
         // In the "in select" insertion mode a nested <select> acts as the end
@@ -1469,6 +1474,7 @@ impl ConvertState {
     let deep = self.stack.len() >= MAX_ELEMENT_DEPTH;
     // Same-name and depth overflow are rare: one test keeps them off the common path.
     if (self.overflow_same_name_depth > 0 || deep)
+      && source
       && let Some(result) = self.apply_overflow_tail(
         tag_name,
         tag_id,
@@ -1482,27 +1488,6 @@ impl ConvertState {
       return result;
     }
 
-    self.push_opening_tag(
-      tag_name,
-      tag_id,
-      tag_handler,
-      is_builtin,
-      new_position,
-      self_closing,
-    )
-  }
-
-  // Replayed events already have balanced boundaries. Only the source parser
-  // should run implied end tag recovery against the open element stack.
-  pub(super) fn push_opening_tag(
-    &mut self,
-    tag_name: &str,
-    tag_id: Option<u8>,
-    tag_handler: Option<&'static crate::types::TagHandler>,
-    is_builtin: bool,
-    new_position: usize,
-    self_closing: bool,
-  ) -> OpeningTagResult {
     if let Some(id) = tag_id {
       debug_assert!(
         (id as usize) < MAX_TAG_ID,
