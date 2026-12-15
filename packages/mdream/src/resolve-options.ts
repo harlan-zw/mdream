@@ -1,5 +1,6 @@
 import type { HtmlToMarkdownOptions, PluginOptions, TagOverrideNapi } from '../napi/index.js'
 import type { CleanOptions, ExtractedElement, MdreamOptions } from './index.js'
+import { checkGroup } from './grouped-list.js'
 
 export interface ResolvedOptions {
   napiOpts: HtmlToMarkdownOptions
@@ -108,8 +109,22 @@ export function resolveOptions(options: Partial<MdreamOptions>): ResolvedOptions
     const overrides: Record<string, TagOverrideNapi> = {}
     for (const tag in tagOverrides) {
       const value = tagOverrides[tag]
-      if (value)
-        overrides[tag] = typeof value === 'string' ? { alias: value } : value
+      if (!value)
+        continue
+      if (typeof value === 'string') {
+        overrides[tag] = { alias: value }
+      }
+      else if ('groupBy' in value) {
+        checkGroup(value)
+        const children = Object.fromEntries(Object.entries(value.tagOverrides).map(([key, child]) => [
+          key,
+          typeof child === 'string' ? { target: child } : { target: child.as, joinSingle: child.joinSingle },
+        ]))
+        overrides[tag] = { group: { ordered: value.as === 'ol', groupBy: value.groupBy, children } }
+      }
+      else {
+        overrides[tag] = value
+      }
     }
     plugins.tagOverrides = overrides
   }

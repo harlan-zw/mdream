@@ -15,7 +15,7 @@ describe('mdream-js CLI', () => {
     [['--cleanUrls=true'], 'Unknown option: --cleanUrls. Run mdream-js --help to list the options.\n'],
     [['--origin'], 'The --origin option needs a value.\n'],
     [['--no-origin'], 'Unknown option: --no-origin. Run mdream-js --help to list the options.\n'],
-    [['--preset', 'full'], 'Unknown preset: full. Use --preset minimal.\n'],
+    [['--preset', 'full'], 'Unknown preset: full. Use --preset minimal or --preset definition-list.\n'],
   ])('exits 1 on %o with one line on stderr', (args, message) => {
     expect(run(args)).toEqual({ status: 1, stdout: '', stderr: message })
   })
@@ -25,4 +25,9 @@ describe('mdream-js CLI', () => {
     expect(run(['--preset', 'minimal', '--origin', 'https://example.com'], html))
       .toEqual({ status: 0, stdout: '---\ntitle: T\n---\n\n[A](https://example.com/a)', stderr: '' })
   })
+})
+
+it('renders definition lists through the portable preset', () => {
+  expect(run(['--preset', 'definition-list'], '<dl><dt>Since:</dt><dd>1.2</dd></dl>'))
+    .toEqual({ status: 0, stdout: '- **Since:** 1.2', stderr: '' })
 })

@@ -168,6 +168,16 @@ fn backtick_fence_ends(s: &str) -> Vec<usize> {
 
 /// Split markdown text into chunks based on headers, HRs, and size limits.
 pub fn split_markdown(markdown: &str, opts: &SplitterOptions) -> Vec<MarkdownChunk> {
+  split(markdown, opts, false)
+}
+
+fn starts_item(line: &str) -> bool {
+  let rest = line.trim_start_matches(|c: char| c.is_ascii_digit());
+  (line.starts_with("- ") || line.starts_with("* ") || line.starts_with("+ "))
+    || (rest.len() < line.len() && (rest.starts_with(". ") || rest.starts_with(") ")))
+}
+
+pub(crate) fn split(markdown: &str, opts: &SplitterOptions, grouped: bool) -> Vec<MarkdownChunk> {
   assert!(
     opts.chunk_overlap < opts.chunk_size,
     "chunk_overlap must be less than chunk_size"
@@ -300,9 +310,69 @@ pub fn split_markdown(markdown: &str, opts: &SplitterOptions) -> Vec<MarkdownChu
     *line_number += newline_count;
   };
 
+  let mut item_end = 0;
   for i in 0..line_count {
     let line = lines[i];
     let line_pos = line_starts[i];
+    if grouped && !opts.return_each_line && !in_code_block {
+      if i < item_end {
+        continue;
+      }
+      if starts_item(line) {
+        item_end = i + 1;
+        while item_end < line_count
+          && (lines[item_end].starts_with("  ") || lines[item_end].is_empty())
+        {
+          item_end += 1;
+        }
+        let end = line_starts.get(item_end).copied().unwrap_or(markdown.len());
+        if end - last_chunk_end_position > opts.chunk_size {
+          if line_pos > last_chunk_end_position {
+            flush_chunk(
+              &mut chunks,
+              &mut last_chunk_end_position,
+              &mut last_split_position,
+              &mut line_number,
+              &mut current_chunk_code_language,
+              &header_hierarchy,
+              line_pos,
+              false,
+              opts.strip_headers,
+              0,
+            );
+          }
+          if end - line_pos >= opts.chunk_size {
+            flush_chunk(
+              &mut chunks,
+              &mut last_chunk_end_position,
+              &mut last_split_position,
+              &mut line_number,
+              &mut current_chunk_code_language,
+              &header_hierarchy,
+              end,
+              false,
+              opts.strip_headers,
+              0,
+            );
+          }
+        }
+        continue;
+      }
+      if item_end == i && item_end > 0 && line_pos > last_chunk_end_position {
+        flush_chunk(
+          &mut chunks,
+          &mut last_chunk_end_position,
+          &mut last_split_position,
+          &mut line_number,
+          &mut current_chunk_code_language,
+          &header_hierarchy,
+          line_pos,
+          false,
+          opts.strip_headers,
+          0,
+        );
+      }
+    }
     let is_frontmatter = frontmatter_end_idx >= 0 && (i == 0 || i == frontmatter_end_idx as usize);
 
     // Code block tracking

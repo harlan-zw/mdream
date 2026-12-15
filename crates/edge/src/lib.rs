@@ -138,11 +138,13 @@ fn parse_options(
 ) -> (
   mdream::types::HtmlToMarkdownOptions,
   mdream::types::OutputFormat,
+  mdream::GroupedLists,
 ) {
   if options.is_undefined() || options.is_null() {
     return (
       mdream::types::HtmlToMarkdownOptions::default(),
       mdream::types::OutputFormat::Markdown,
+      Default::default(),
     );
   }
 
@@ -165,6 +167,7 @@ fn parse_conversion_options(
 ) -> (
   mdream::types::HtmlToMarkdownOptions,
   mdream::types::OutputFormat,
+  mdream::GroupedLists,
 ) {
   (
     mdream::types::HtmlToMarkdownOptions {
@@ -172,6 +175,7 @@ fn parse_conversion_options(
       ..Default::default()
     },
     mdream::types::OutputFormat::Markdown,
+    Default::default(),
   )
 }
 
@@ -182,14 +186,16 @@ fn parse_conversion_options(
 ) -> (
   mdream::types::HtmlToMarkdownOptions,
   mdream::types::OutputFormat,
+  mdream::GroupedLists,
 ) {
   let clean = parse_clean(&get_prop(options, "clean"));
 
+  let mut groups = mdream::GroupedLists::default();
   let plugins_val = get_prop(options, "plugins");
   let plugins = if plugins_val.is_undefined() || plugins_val.is_null() {
     None
   } else {
-    Some(parse_plugins(&plugins_val))
+    Some(parse_plugins(&plugins_val, &mut groups))
   };
 
   let wrap_width = get_prop(options, "wrapWidth")
@@ -210,11 +216,32 @@ fn parse_conversion_options(
     // Not exposed through the bindings yet: the JS engine has no equivalent cap.
     max_node_bytes: 0,
   };
-  (core_options, format)
+  (core_options, format, groups)
 }
 
 #[cfg(feature = "full")]
-fn parse_plugins(p: &JsValue) -> mdream::types::PluginConfig {
+fn parse_group(value: &JsValue) -> Option<mdream::GroupedList> {
+  let group_by = as_string(&get_prop(value, "groupBy"))?;
+  let ordered = as_bool(&get_prop(value, "ordered"))?;
+  let entries = js_object_entries(&get_prop(value, "children"))?;
+  let mut tag_overrides = std::collections::HashMap::new();
+  for (name, child) in entries {
+    tag_overrides.insert(
+      name,
+      mdream::GroupChild {
+        target: as_string(&get_prop(&child, "target"))?,
+        join_single: as_string(&get_prop(&child, "joinSingle")),
+      },
+    );
+  }
+  Some(mdream::GroupedList {
+    ordered,
+    group_by,
+    tag_overrides,
+  })
+}
+#[cfg(feature = "full")]
+fn parse_plugins(p: &JsValue, groups: &mut mdream::GroupedLists) -> mdream::types::PluginConfig {
   let filter_val = get_prop(p, "filter");
   let filter = if filter_val.is_undefined() || filter_val.is_null() {
     None
@@ -268,7 +295,11 @@ fn parse_plugins(p: &JsValue) -> mdream::types::PluginConfig {
     js_object_entries(&overrides_val).map(|entries| {
       entries
         .into_iter()
-        .map(|(tag_name, ov)| {
+        .filter_map(|(tag_name, ov)| {
+          if let Some(group) = parse_group(&get_prop(&ov, "group")) {
+            groups.insert(tag_name, group);
+            return None;
+          }
           let alias = as_string(&get_prop(&ov, "alias"));
           let alias_tag_id = alias.as_ref().and_then(|a| mdream::get_tag_id(a));
           let spacing_vec = as_u8_vec(&get_prop(&ov, "spacing"));
@@ -287,7 +318,7 @@ fn parse_plugins(p: &JsValue) -> mdream::types::PluginConfig {
             collapses_inner_white_space: as_bool(&get_prop(&ov, "collapsesInnerWhiteSpace")),
             alias_tag_id,
           };
-          (tag_name, config)
+          Some((tag_name, config))
         })
         .collect()
     })
@@ -307,8 +338,8 @@ fn parse_plugins(p: &JsValue) -> mdream::types::PluginConfig {
 
 #[wasm_bindgen(js_name = "htmlToMarkdown")]
 pub fn html_to_markdown(html: &str, options: JsValue) -> String {
-  let (opts, format) = parse_options(&options);
-  mdream::html_to_format(html, opts, format)
+  let (opts, format, groups) = parse_options(&options);
+  groups.convert(html, opts, format).markdown
 }
 
 /// Bytes in, string out: skips the transcode (~14% of a convert) for a
@@ -317,20 +348,24 @@ pub fn html_to_markdown(html: &str, options: JsValue) -> String {
 /// the bytes are already in hand.
 #[wasm_bindgen(js_name = "htmlToMarkdownBytes")]
 pub fn html_to_markdown_bytes(html: &[u8], options: JsValue) -> String {
-  let (opts, format) = parse_options(&options);
+  let (opts, format, groups) = parse_options(&options);
   let html = html.strip_prefix(&[0xEF, 0xBB, 0xBF]).unwrap_or(html);
   // Valid input costs one strict pass; only invalid bytes pay the lossy
   // chunker, which replaces each maximal invalid subsequence with U+FFFD.
   match std::str::from_utf8(html) {
-    Ok(text) => mdream::html_to_format(text, opts, format),
-    Err(_) => mdream::html_to_format(&String::from_utf8_lossy(html), opts, format),
+    Ok(text) => groups.convert(text, opts, format).markdown,
+    Err(_) => {
+      groups
+        .convert(&String::from_utf8_lossy(html), opts, format)
+        .markdown
+    }
   }
 }
 
 #[wasm_bindgen(js_name = "htmlToMarkdownResult")]
 pub fn html_to_markdown_result(html: &str, options: JsValue) -> JsValue {
-  let (opts, format) = parse_options(&options);
-  let result = mdream::html_to_format_result(html, opts, format);
+  let (opts, format, groups) = parse_options(&options);
+  let result = groups.convert(html, opts, format);
 
   let obj = js_sys::Object::new();
   js_sys::Reflect::set(&obj, &"markdown".into(), &result.markdown.into()).unwrap_or_default();
@@ -386,9 +421,9 @@ pub struct MarkdownStream {
 impl MarkdownStream {
   #[wasm_bindgen(constructor)]
   pub fn new(options: JsValue) -> Self {
-    let (opts, format) = parse_options(&options);
+    let (opts, format, groups) = parse_options(&options);
     Self {
-      inner: mdream::MarkdownStreamProcessor::new_with_format(opts, format),
+      inner: groups.stream(opts, format),
       tail: Vec::new(),
       at_start: true,
     }

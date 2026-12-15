@@ -1,3 +1,4 @@
+import type { GroupedList } from './grouped-list'
 import type { OutputPositions } from './output-positions'
 
 /**
@@ -169,7 +170,7 @@ export interface EngineOptions {
   origin?: string
 
   /** Declarative tag behavior overrides. */
-  tagOverrides?: Record<string, TagOverride | string>
+  tagOverrides?: Record<string, TagOverride | GroupedList | string>
 
   /**
    * Clean up the markdown output. Pass `true` for all cleanup or an object

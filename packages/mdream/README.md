@@ -391,7 +391,7 @@ interface MdreamOptions {
   extraction?: Record<string, (element: ExtractedElement) => void>
 
   /** Override tag rendering behavior. String values act as aliases. */
-  tagOverrides?: Record<string, TagOverride | string>
+  tagOverrides?: Record<string, TagOverride | GroupedList | string>
 
   /**
    * Hard-wrap prose at this many characters, breaking on word boundaries.
@@ -421,7 +421,7 @@ interface EngineOptions {
   origin?: string
   /** Cleanup rules from clean() in @mdream/js/clean */
   clean?: Cleaner
-  tagOverrides?: Record<string, TagOverride | string>
+  tagOverrides?: Record<string, TagOverride | GroupedList | string>
 
   /**
    * Hard-wrap prose at this many characters, breaking on word boundaries.
@@ -571,6 +571,55 @@ interface FilterOptions {
 ```
 
 ## Presets
+
+### Definition lists
+
+By default, Markdown output keeps the HTML wrappers. To turn terms into bullets, pass the exported preset.
+
+```ts
+import { definitionList, htmlToMarkdown } from 'mdream'
+
+const html = '<dl><dt>Since:</dt><dd>1.2</dd><dt>Parameters:</dt><dd>name</dd><dd>age</dd></dl>'
+htmlToMarkdown(html, { tagOverrides: definitionList })
+```
+
+```md
+- **Since:** 1.2
+- **Parameters:**
+  - name
+  - age
+```
+
+The CLI accepts `--preset definition-list`. Text and HTML output stay unchanged.
+
+The preset is plain data. Use the same object in JSON or change individual child rules.
+
+```ts
+const definitionList = {
+  dl: {
+    as: 'ul',
+    groupBy: 'dt',
+    tagOverrides: {
+      dt: 'strong',
+      dd: { as: 'li', joinSingle: ': ' },
+    },
+  },
+} as const
+```
+
+- `as` selects `ul` or `ol`. Each direct `groupBy` child starts an item.
+- Map the label to `strong`, `b`, `em`, `i`, `code` or `span`. Body children also accept `li`, `p` and `div`.
+- Consecutive `li` values become nested bullets. Use `dd: 'li'` to keep even one bullet.
+- `joinSingle` removes a lone item wrapper. Inline content follows the label without repeating a trailing separator. Blocks keep their indentation.
+- For FAQs, use `section: { as: 'ul', groupBy: 'h3', tagOverrides: { h3: 'strong', p: 'p' } }`.
+
+Grouping runs before plugins. Selectors see the resulting elements. Explicit child overrides outside the group take precedence.
+Each label must contain only inline content and have at least one body.
+If a group fails these rules or contains unlisted direct children, the whole container keeps its original rendering.
+The preset also skips table cells and preformatted text.
+
+Streams hold a candidate until its closing tag. Containers over 1 MiB or reaching 64 open elements keep the default rendering.
+A single markup token over 1 MiB disables grouping for the rest of the input.
 
 ### Minimal Preset
 
@@ -1000,7 +1049,7 @@ interface SplitterOptions {
   plugins?: Plugin[]
 
   /** Custom tag output or aliases */
-  tagOverrides?: Record<string, TagOverride | string>
+  tagOverrides?: Record<string, TagOverride | GroupedList | string>
 
   /** Cleanup rules from clean() in @mdream/js/clean */
   clean?: Cleaner

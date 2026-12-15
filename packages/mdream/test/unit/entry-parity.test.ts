@@ -182,7 +182,7 @@ describe('root entry in a browser bundle', () => {
     expect(Object.keys(browserStub).sort()).toEqual(Object.keys(node).sort())
   })
 
-  it.each(Object.entries(browserStub))('%s throws a TypeError that names mdream/browser', (name, call) => {
+  it.each(Object.entries(browserStub).filter(([, value]) => typeof value === 'function'))('%s throws a TypeError that names mdream/browser', (name, call) => {
     expect(call).toThrow(TypeError)
     expect(call).toThrow(`import ${name} from 'mdream/browser'`)
   })

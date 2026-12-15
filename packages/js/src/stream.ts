@@ -1,5 +1,6 @@
 import type { ParseState } from './parse'
 import type { EngineOptions, NodeEvent, TagHandler, TransformPlugin } from './types'
+import { createGrouping } from './grouping'
 import { createMarkdownProcessor } from './markdown-processor'
 import { createMarkdownDrain } from './markdown-stream'
 import { commitPlainTextPrefix, finalizeParse, parseHtmlStream } from './parse'
@@ -41,6 +42,7 @@ export async function* streamHtmlToMarkdown(
     ? event => processPluginsForEvent(event, resolvedPlugins, processor.state, processor.processEvent, processor.skipEvent)
     : processor.processEvent
 
+  const group = options.tagOverrides && createGrouping(options.tagOverrides)
   const incrementalPlainText = resolvedPlugins.length === 0 && !options.wrapWidth && !tagOverrideHandlers?.size
   let remainingHtml = ''
 
@@ -60,7 +62,7 @@ export async function* streamHtmlToMarkdown(
       const decoded = typeof value === 'string'
         ? decoder.decode() + value
         : decoder.decode(value, { stream: true })
-      const htmlContent = `${remainingHtml}${decoded}`
+      const htmlContent = remainingHtml + (group ? group(decoded) : decoded)
 
       remainingHtml = parseHtmlStream(htmlContent, parseState, handleEvent)
       if (incrementalPlainText)
@@ -74,7 +76,7 @@ export async function* streamHtmlToMarkdown(
     // Process any remaining HTML, then commit trailing text and close any
     // elements left open at end of input.
     const decoderTail = decoder.decode()
-    const finalHtml = remainingHtml + decoderTail
+    const finalHtml = remainingHtml + (group ? group(decoderTail, true) : decoderTail)
     const leftover = finalHtml
       ? parseHtmlStream(finalHtml, parseState, handleEvent)
       : ''

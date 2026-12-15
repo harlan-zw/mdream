@@ -1,0 +1,158 @@
+import { readFileSync } from 'node:fs'
+import { describe, expect, it } from 'vitest'
+import { definitionList } from '../../../src/index'
+import * as wasm from '../../../src/wasm'
+import { engines } from '../../utils/engines'
+
+const { dl } = definitionList
+const options = { plugins: { tagOverrides: { dl } } }
+const simple = '<dl><dt>HTML</dt><dd>Language</dd></dl>'
+const javadoc = `<dl class="notes">
+  <dt>Since:</dt><dd>1.2</dd>
+  <dt>Parameters:</dt>
+  <dd><code>name</code> - the name</dd>
+  <dd><code>age</code> - the age</dd>
+  <dt>Returns:</dt><dd>the greeting</dd>
+</dl>`
+const examples = [
+  [simple, '- **HTML**: Language'],
+  [javadoc, '- **Since:** 1.2\n- **Parameters:**\n  - `name` - the name\n  - `age` - the age\n- **Returns:** the greeting'],
+  [`<dl><dt>Web</dt><dd>${simple}</dd><dt>Runtime</dt><dd>JS</dd></dl>`, '- **Web**\n  - **HTML**: Language\n- **Runtime**: JS'],
+  ['<dl><dt>Term with <strong>bold</strong></dt><dd><a href="/x">link</a></dd></dl>', '- **Term with bold**: [link](/x)'],
+  ['<dl><dt>See <b>also:</b></dt><dd>🌱</dd></dl>', '- **See also:** 🌱'],
+  ['<dl><dt>A<dd>B<dt>C<dd>D<dd>E</dl>', '- **A**: B\n- **C**\n  - D\n  - E'],
+  ['<DL><DT> X </DT><!-- note --><DD> x </DD></DL>', '- **X**: x'],
+  ['<dl><dt>X</dt><dd>one<p>two</p></dd></dl>', '- **X**\n\n  one\n\n  two'],
+  ['<dl><dt>X</dt><dd><pre>foo()</pre></dd></dl>', '- **X**\n\n  ```\n  foo()\n  ```'],
+  ['<dl><dt>X</dt><dd><a title=">" href="/x">link</a></dd></dl>', '- **X**: [link](/x ">")'],
+] as const
+
+async function* bytes(html: string) {
+  for (const byte of new TextEncoder().encode(html))
+    yield Uint8Array.of(byte)
+}
+
+describe.each(engines)('grouped lists $name', ({ engine }) => {
+  it.each(examples)('groups %s across arbitrary byte boundaries', async (html, expected) => {
+    expect(engine.htmlToMarkdown(html, options)).toBe(expected)
+    const chunks = engine.streamHtmlToMarkdown(ReadableStream.from(bytes(html)), options)
+    expect((await Array.fromAsync(chunks)).join('')).toBe(expected)
+  })
+
+  it.each([
+    '<dl><dt>one</dt><dt>two</dt><dd>value</dd></dl>',
+    '<dl><dd>no term</dd></dl>',
+    '<dl><dt>ok</dt><dd>yes</dd><dt>missing</dt></dl>',
+    '<dl><dt>ok</dt><dd>yes</dd><div>extra</div></dl>',
+    '<dl><dt><p>block</p></dt><dd>value</dd></dl>',
+    '<dl><dt>ok</dt><dd>yes</dd>',
+    `<table><tr><td>${simple}</td><th>${simple}</th></tr></table>`,
+    `<pre>${simple}</pre>`,
+    `<textarea>${simple}</textarea>`,
+    `<script>const x = "${simple}"</script><p>after</p>`,
+  ])('preserves the original rendering of %s', async (html) => {
+    const expected = engine.htmlToMarkdown(html)
+    expect(engine.htmlToMarkdown(html, options)).toBe(expected)
+    const chunks = engine.streamHtmlToMarkdown(ReadableStream.from(bytes(html)), options)
+    expect((await Array.fromAsync(chunks)).join('')).toBe(expected)
+  })
+
+  it('keeps single bullets on request', () => {
+    const overrides = { dl: { ...dl, tagOverrides: { dt: 'strong', dd: 'li' } } }
+    expect(engine.htmlToMarkdown(simple, { plugins: { tagOverrides: overrides } })).toBe('- **HTML**\n  - Language')
+  })
+
+  it('keeps paragraphs scoped to FAQ entries', () => {
+    const section = { as: 'ol', groupBy: 'h3', tagOverrides: { h3: 'em', p: 'p' } } as const
+    expect(engine.htmlToMarkdown('<section><h3>Why?</h3><p>First.</p><p>Second.</p></section><h3>Outside</h3>', {
+      plugins: { tagOverrides: { section } },
+    })).toBe('1. *Why?*\n\n   First.\n\n   Second.\n\n### Outside')
+  })
+
+  it('respects explicit overrides', () => {
+    const dt = { enter: '[', exit: ']' }
+    expect(engine.htmlToMarkdown(simple, { plugins: { tagOverrides: { dl, dt } } }))
+      .toBe(engine.htmlToMarkdown(simple, { plugins: { tagOverrides: { dt } } }))
+  })
+
+  it.each(['html', 'text'] as const)('leaves %s alone', (format) => {
+    expect(engine.htmlToMarkdown(simple, { format, ...options })).toBe(engine.htmlToMarkdown(simple, { format }))
+  })
+})
+
+it('passes a serialized preset through the WASM one-shot and streaming bindings', async () => {
+  await wasm.default({ module_or_path: readFileSync(new URL('../../../wasm/mdream_edge_bg.wasm', import.meta.url)) })
+  const opts = { tagOverrides: JSON.parse(JSON.stringify(wasm.definitionList)) }
+  for (const [html, expected] of examples) {
+    expect(wasm.htmlToMarkdown(html, opts)).toBe(expected)
+    const stream = new wasm.MarkdownStream(opts)
+    let result = ''
+    for (const char of html)
+      result += stream.processChunk(char)
+    expect(result + stream.finish()).toBe(expected)
+    stream.free()
+  }
+})
+
+describe.each(engines)('group validation $name', ({ engine }) => {
+  it('rejects an invalid list label', () => {
+    const invalid = { ...dl, groupBy: 'other' }
+    expect(() => engine.htmlToMarkdown(simple, { plugins: { tagOverrides: { dl: invalid } } })).toThrow(/label/)
+  })
+  it('escapes a join separator as text', () => {
+    const literal = { ...dl, tagOverrides: { dt: 'strong', dd: { as: 'li', joinSingle: ' <br> ' } } } as const
+    expect(engine.htmlToMarkdown(simple, { plugins: { tagOverrides: { dl: literal } } }))
+      .toBe(engine.htmlToMarkdown('<ul><li><strong>HTML</strong> &lt;br> Language</li></ul>'))
+  })
+})
+
+it('accepts the same JSON fixtures in JS, NAPI and WASM', async () => {
+  await wasm.default({ module_or_path: readFileSync(new URL('../../../wasm/mdream_edge_bg.wasm', import.meta.url)) })
+  const cases = JSON.parse(readFileSync(new URL('../../fixtures/grouped-lists.json', import.meta.url), 'utf8'))
+  for (const { html, options, expected } of cases) {
+    for (const { engine } of engines)
+      expect(engine.htmlToMarkdown(html, { plugins: options })).toBe(expected)
+    expect(wasm.htmlToMarkdown(html, options)).toBe(expected)
+  }
+})
+
+describe.each(engines)('group boundaries $name', ({ engine }) => {
+  it.each([
+    ['<dl><dt>A</dt><dd>B</dd></dl/>', '- **A**: B'],
+    ['<dl><dt>X</dt><dd><ul><li>a<li>b</ul></dd></dl>', '- **X**\n  - a\n  - b'],
+    ['<dl><dt>X</dt><dd><p>One<p>Two</dd></dl>', '- **X**\n\n  One\n\n  Two'],
+    [`<table><tr><td>x</table>${simple}`, '| x |\n| --- |\n\n- **HTML**: Language'],
+  ])('resumes grouping after implied closes in %s', async (html, expected) => {
+    expect(engine.htmlToMarkdown(html, options)).toBe(expected)
+    const chunks = engine.streamHtmlToMarkdown(ReadableStream.from(bytes(html)), options)
+    expect((await Array.fromAsync(chunks)).join('')).toBe(expected)
+  })
+
+  it('keeps filterable attributes on the container and definitions', () => {
+    const html = '<dl class="skip"><dt>A</dt><dd>secret</dd></dl><dl><dt>X</dt><dd class="skip">hidden</dd><dd>public</dd></dl>'
+    const result = engine.htmlToMarkdown(html, { plugins: { ...options.plugins, filter: { exclude: ['.skip'] } } })
+    expect(result).toBe('- **X**\n  - public')
+  })
+
+  it('falls back on a large group and resumes with the next container', async () => {
+    const huge = `<dl><dt>A</dt><dd>${'🪴'.repeat(262144)}</dd></dl>`
+    const html = `${huge}<p>Then</p>${simple}`
+    const expected = engine.htmlToMarkdown(`${huge}<p>Then</p><ul><li><strong>HTML</strong>: Language</li></ul>`)
+    expect(engine.htmlToMarkdown(html, options)).toBe(expected)
+    const stream = ReadableStream.from([huge.slice(0, -10), huge.slice(-10), '<p>Then</p>', simple])
+    expect((await Array.fromAsync(engine.streamHtmlToMarkdown(stream, options))).join('')).toBe(expected)
+  })
+})
+
+describe.each(engines)('oversized tag $name', ({ engine }) => {
+  it('disables grouping after an oversized token in any chunk layout', async () => {
+    const head = '<div data-test="'
+    const attribute = '🌱'.repeat(262144)
+    const tail = `">test</div>${simple}`
+    const html = head + attribute + tail
+    const expected = engine.htmlToMarkdown(html)
+    expect(engine.htmlToMarkdown(html, options)).toBe(expected)
+    const chunks = engine.streamHtmlToMarkdown(ReadableStream.from([head, attribute, tail]), options)
+    expect((await Array.fromAsync(chunks)).join('')).toBe(expected)
+  })
+})

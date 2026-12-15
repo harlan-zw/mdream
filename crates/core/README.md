@@ -48,6 +48,28 @@ let chunk2 = stream.process_chunk("<p>World</p>");
 let remaining = stream.finish();
 ```
 
+### Definition lists
+
+Use `GroupedLists::definition_list()` to convert terms and their definitions to Markdown list items.
+
+```rust
+use mdream::{GroupedLists, OutputFormat};
+
+let html = "<dl><dt>Since:</dt><dd>1.2</dd></dl>";
+let groups = GroupedLists::definition_list();
+let result = groups.convert(html, Default::default(), OutputFormat::Markdown);
+assert_eq!(result.markdown, "- **Since:** 1.2");
+```
+
+Use `.stream(options, format)` for streaming and `.split(html, options, &split_options)` to keep items together.
+The CLI accepts `--preset definition-list`. The default keeps the HTML wrappers.
+
+One inline definition follows its term. Multiple definitions become nested bullets.
+A missing definition, consecutive terms, a block term or an unexpected direct child preserves the original list.
+The adapter skips table cells and preformatted text. Explicit child overrides win.
+Streams hold a complete candidate up to 1 MiB and fall back at 64 open elements.
+A single markup token over 1 MiB disables grouping for the rest of the input.
+
 ### CLI
 
 ```sh

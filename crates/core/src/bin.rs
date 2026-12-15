@@ -1,4 +1,4 @@
-use mdream::MarkdownStreamProcessor;
+use mdream::GroupedLists;
 use mdream::types::{CleanConfig, HtmlToMarkdownOptions, OutputFormat};
 use std::io::{self, Read, Write};
 
@@ -14,6 +14,7 @@ const FORMATS: &[&str] = &[
 
 fn main() -> io::Result<()> {
   let args: Vec<String> = std::env::args().collect();
+  let mut groups = GroupedLists::default();
   let mut origin: Option<String> = None;
   let mut verbose = false;
   let mut clean_urls = false;
@@ -27,6 +28,14 @@ fn main() -> io::Result<()> {
         if i < args.len() {
           origin = Some(args[i].clone());
         }
+      }
+      "--preset" => {
+        i += 1;
+        if args.get(i).map(String::as_str) != Some("definition-list") {
+          eprintln!("Use --preset definition-list.");
+          std::process::exit(1);
+        }
+        groups = GroupedLists::definition_list();
       }
       "--verbose" | "-v" => verbose = true,
       "--clean-urls" => clean_urls = true,
@@ -59,6 +68,7 @@ fn main() -> io::Result<()> {
         eprintln!("Options:");
         eprintln!("  -o, --origin <URL>  Base URL for resolving relative links");
         eprintln!("  -v, --verbose       Print conversion stats to stderr");
+        eprintln!("  --preset definition-list   Group definitions into Markdown lists");
         eprintln!("  --clean-urls        Strip tracking query params (utm_*, fbclid, etc.)");
         eprintln!(
           "  --format <format>   Output format: {}",
@@ -86,7 +96,7 @@ fn main() -> io::Result<()> {
     ..Default::default()
   };
 
-  let mut processor = MarkdownStreamProcessor::new_with_format(options, format);
+  let mut processor = groups.stream(options, format);
   let stdin = io::stdin();
   let mut input = stdin.lock();
   let stdout = io::stdout();

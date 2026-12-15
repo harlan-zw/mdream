@@ -1416,7 +1416,7 @@ pub(crate) const NO_OVERRIDE: u8 = u8::MAX;
 
 // Cargo can unify features with another workspace member. Keep the regular
 // behavior whenever the same build also includes the text or HTML renderer.
-const MARKDOWN_ONLY_EDGE: bool = cfg!(all(
+pub(crate) const MARKDOWN_ONLY_EDGE: bool = cfg!(all(
   target_arch = "wasm32",
   target_os = "unknown",
   feature = "edge-markdown",

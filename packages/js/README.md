@@ -356,11 +356,60 @@ const markdown = htmlToMarkdown(html, {
 |---|---|---|---|
 | `origin` | `string` | `undefined` | Origin URL for resolving relative image paths and internal links |
 | `plugins` | `Plugin[]` | `undefined` | Explicit conversion plugins, applied in array order |
-| `tagOverrides` | `Record<string, TagOverride \| string>` | `undefined` | Custom tag output or aliases |
+| `tagOverrides` | `Record<string, TagOverride \| GroupedList \| string>` | `undefined` | Custom tag output, aliases or grouped lists |
 | `clean` | `Cleaner` | `undefined` | Cleanup rules from `clean()` in `@mdream/js/clean` (see [CleanOptions](#cleanoptions)). Streams apply them too. With `fragments`, a stream yields all output at the end. |
 | `wrapWidth` | `number` | `undefined` | Hard-wrap prose at this many characters on word boundaries |
 
 Any other key throws a `TypeError` that names the key.
+
+### Definition lists
+
+By default, Markdown output keeps the HTML wrappers. To turn terms into bullets, pass the exported preset.
+
+```ts
+import { definitionList, htmlToMarkdown } from '@mdream/js'
+
+const html = '<dl><dt>Since:</dt><dd>1.2</dd><dt>Parameters:</dt><dd>name</dd><dd>age</dd></dl>'
+htmlToMarkdown(html, { tagOverrides: definitionList })
+```
+
+```md
+- **Since:** 1.2
+- **Parameters:**
+  - name
+  - age
+```
+
+The CLI accepts `--preset definition-list`. Text and HTML output stay unchanged.
+
+The preset is plain data. Use the same object in JSON or change individual child rules.
+
+```ts
+const definitionList = {
+  dl: {
+    as: 'ul',
+    groupBy: 'dt',
+    tagOverrides: {
+      dt: 'strong',
+      dd: { as: 'li', joinSingle: ': ' },
+    },
+  },
+} as const
+```
+
+- `as` selects `ul` or `ol`. Each direct `groupBy` child starts an item.
+- Map the label to `strong`, `b`, `em`, `i`, `code` or `span`. Body children also accept `li`, `p` and `div`.
+- Consecutive `li` values become nested bullets. Use `dd: 'li'` to keep even one bullet.
+- `joinSingle` removes a lone item wrapper. Inline content follows the label without repeating a trailing separator. Blocks keep their indentation.
+- For FAQs, use `section: { as: 'ul', groupBy: 'h3', tagOverrides: { h3: 'strong', p: 'p' } }`.
+
+Grouping runs before plugins. Selectors see the resulting elements. Explicit child overrides outside the group take precedence.
+Each label must contain only inline content and have at least one body.
+If a group fails these rules or contains unlisted direct children, the whole container keeps its original rendering.
+The preset also skips table cells and preformatted text.
+
+Streams hold a candidate until its closing tag. Containers over 1 MiB or reaching 64 open elements keep the default rendering.
+A single markup token over 1 MiB disables grouping for the rest of the input.
 
 ### `TagOverride`
 
