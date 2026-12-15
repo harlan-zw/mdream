@@ -549,6 +549,7 @@ pub(crate) struct Grouping {
   raw: String,
   blocked: usize,
   paragraph: bool,
+  scopes: Vec<String>,
   cell: bool,
   tables: Vec<bool>,
   root: String,
@@ -704,7 +705,9 @@ impl Grouping {
         continue;
       }
       let token_end = self.tag_end(start);
-      if token_end.unwrap_or(self.source.len()) - start > MAX_BYTES {
+      if self.scopes.len() + self.tables.len() >= 64
+        || token_end.unwrap_or(self.source.len()) - start > MAX_BYTES
+      {
         self.passthrough = true;
         output.push_str(&self.source[base..]);
         self.source = String::new();
@@ -754,6 +757,25 @@ impl Grouping {
       }
       if opaque(&name) && !single {
         self.raw = if close { String::new() } else { name.clone() };
+      }
+      // Preserve the outer paragraph across nested button-scope boundaries.
+      if self.root.is_empty() && self.paragraph {
+        if !single
+          && matches!(
+            name.as_str(),
+            "button" | "template" | "html" | "caption" | "td" | "th"
+          )
+        {
+          if !close {
+            self.scopes.push(name);
+          } else if self.scopes.last() == Some(&name) {
+            self.scopes.pop();
+          }
+          continue;
+        }
+        if !self.scopes.is_empty() {
+          continue;
+        }
       }
       if name == "table" && !single {
         if close {

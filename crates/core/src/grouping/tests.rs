@@ -73,7 +73,7 @@ fn inline_groups_cannot_close_excluded_paragraphs() {
     filter: Some(FilterConfig::exclude(&[".private"])),
     ..Default::default()
   });
-  let html = r#"<p class="private"><span><b>Name</b><i>Secret</i></span></p><span><b>Public</b><i>Visible</i></span>"#;
+  let html = r#"<p class="private"><template><div></div></template><span><b>Name</b><i>Secret</i></span></p><span><b>Public</b><i>Visible</i></span>"#;
   let expected = "- **Public**\n  - Visible";
   assert_eq!(
     groups()

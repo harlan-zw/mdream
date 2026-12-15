@@ -22,7 +22,8 @@ function createTagSets() {
   const blocks = new Set([...closesP, 'caption', 'hgroup', 'menu', 'tbody', 'td', 'tfoot', 'th', 'thead', 'tr'])
   const opaque = new Set(['script', 'style', 'textarea', 'title', 'iframe', 'xmp', 'plaintext', 'noscript', 'noembed', 'datalist', 'noframes'])
   const excluded = new Set(['td', 'th', 'pre'])
-  return { voidTags, blocks, closesP, opaque, excluded }
+  const paragraphScopes = new Set(['button', 'template', 'html', 'caption', 'td', 'th'])
+  return { voidTags, blocks, closesP, opaque, excluded, paragraphScopes }
 }
 
 let tags: ReturnType<typeof createTagSets> | undefined
@@ -237,7 +238,7 @@ export function createGrouping(overrides: Record<string, SourceOverride | Groupe
 }
 
 function scanner(rules: Map<string, GroupedList>, ranges?: [number, number][], filterLabel?: FilterLabel) {
-  const { voidTags, opaque, closesP } = tags ??= createTagSets()
+  const { voidTags, opaque, closesP, paragraphScopes } = tags ??= createTagSets()
   let source = ''
   let cursor = 0
   let quote = 0
@@ -249,6 +250,7 @@ function scanner(rules: Map<string, GroupedList>, ranges?: [number, number][], f
   let raw = ''
   let blocked = 0
   let paragraph = false
+  const scopes: string[] = []
   let cell = false
   const tables: boolean[] = []
   let root = ''
@@ -331,8 +333,8 @@ function scanner(rules: Map<string, GroupedList>, ranges?: [number, number][], f
         continue
       }
       const end = tagEnd(start)
-      // Stop grouping on a single oversized token rather than carrying it forever.
-      if ((end < 0 ? source.length : end) - start > maxBytes
+      // Keep both incomplete tokens and the outer HTML context bounded.
+      if (scopes.length + tables.length >= 64 || (end < 0 ? source.length : end) - start > maxBytes
         || (end - start > maxBytes / 3 && encoder.encode(source.slice(start, end)).length > maxBytes)) {
         passthrough = true
         const rest = output + source
@@ -351,6 +353,19 @@ function scanner(rules: Map<string, GroupedList>, ranges?: [number, number][], f
         continue
       if (opaque.has(name) && !single)
         raw = close ? '' : name
+      // A block inside a button or template cannot close the outer paragraph.
+      // Leave that subtree intact until the matching scope ends.
+      if (!root && paragraph) {
+        if (!single && paragraphScopes.has(name)) {
+          if (!close)
+            scopes.push(name)
+          else if (scopes.at(-1) === name)
+            scopes.pop()
+          continue
+        }
+        if (scopes.length)
+          continue
+      }
       if (name === 'table' && !single) {
         if (close)
           cell = tables.pop() ?? false

@@ -200,9 +200,9 @@ it('accepts the same JSON fixtures in JS, NAPI and WASM', async () => {
 })
 
 describe.each(engines)('group boundaries $name', ({ engine }) => {
-  it('keeps inline groups inside excluded paragraphs', async () => {
+  it.each(['', '<template><div></div></template>', '<button><div></div></button>', '<template><template><p></p></template></template>'])('keeps inline groups inside excluded paragraphs after %s', async (boundary) => {
     const span = { as: 'ul', groupBy: 'b', tagOverrides: { b: 'strong', i: 'li' } } as const
-    const html = '<p class="private"><span><b>Name</b><i>Secret</i></span></p><span><b>Public</b><i>Visible</i></span>'
+    const html = `<p class="private">${boundary}<span><b>Name</b><i>Secret</i></span></p><span><b>Public</b><i>Visible</i></span>`
     const opts = { plugins: { tagOverrides: { span }, filter: { exclude: ['.private'] } } }
     const expected = '- **Public**\n  - Visible'
     expect(engine.htmlToMarkdown(html, opts)).toBe(expected)
