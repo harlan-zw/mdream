@@ -55,6 +55,8 @@ impl GroupedLists {
       .insert(tag, list);
   }
 
+  // Keep validation and the scanner out of the default converter's hot code.
+  #[cold]
   fn prepare(
     mut self,
     options: &HtmlToMarkdownOptions,
@@ -122,6 +124,9 @@ impl GroupedLists {
     options: HtmlToMarkdownOptions,
     format: OutputFormat,
   ) -> MdreamResult {
+    if self.0.is_none() {
+      return crate::html_to_format_result(html, options, format);
+    }
     if let Some(mut group) = self.prepare(&options, format) {
       return crate::html_to_format_result(&group.feed(html, true), options, format);
     }
@@ -134,6 +139,9 @@ impl GroupedLists {
     options: HtmlToMarkdownOptions,
     format: OutputFormat,
   ) -> MarkdownStreamProcessor {
+    if self.0.is_none() {
+      return MarkdownStreamProcessor::new_with_format(options, format);
+    }
     let grouping = self.prepare(&options, format);
     let mut stream = MarkdownStreamProcessor::new_with_format(options, format);
     stream.grouping = grouping;
@@ -570,6 +578,7 @@ impl Grouping {
     }
   }
 
+  #[inline(never)]
   pub(crate) fn feed(&mut self, chunk: &str, last: bool) -> String {
     // The reduced edge build does not accept overrides. Keep the scanner out of its binary.
     if crate::convert::MARKDOWN_ONLY_EDGE || self.passthrough {
