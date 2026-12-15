@@ -67,6 +67,7 @@ pub(super) struct Groups {
 enum Part {
   Element(ElementNode, Vec<Part>, bool),
   Text(String, bool, bool),
+  Cdata(String),
 }
 
 fn style(id: u8) -> u8 {
@@ -115,7 +116,7 @@ impl Groups {
 
   fn inline(&self, part: &Part) -> bool {
     match part {
-      Part::Text(..) => true,
+      Part::Text(..) | Part::Cdata(_) => true,
       Part::Element(node, children, _) => {
         node.excludes_text_nodes
           || (node.is_inline
@@ -150,6 +151,7 @@ impl Groups {
 fn visible(parts: &[Part], out: &mut String) {
   for part in parts {
     match part {
+      Part::Cdata(value) => out.push_str(value),
       Part::Text(value, encoded, _) => {
         let mut decoded = String::new();
         if *encoded && decode_html_entities_into(value, false, false, &mut decoded) {
@@ -330,6 +332,20 @@ impl ConvertState {
   }
 
   #[cold]
+  pub(super) fn group_cdata(&mut self, content: &str) -> bool {
+    let groups = self.groups.as_mut().unwrap();
+    let Some(parts) = groups.frames.last_mut() else {
+      return false;
+    };
+    groups.bytes += content.len();
+    parts.push(Part::Cdata(content.to_owned()));
+    if groups.bytes > 1024 * 1024 {
+      self.abort_group();
+    }
+    true
+  }
+
+  #[cold]
   pub(super) fn group_text(&mut self, text: &mut String, complete: bool) -> bool {
     let groups = self.groups.as_mut().unwrap();
     let Some(parts) = groups.frames.last_mut() else {
@@ -427,6 +443,7 @@ impl ConvertState {
   ) {
     match part {
       Part::Text(value, encoded, complete) => self.render_text(value, *encoded, *complete),
+      Part::Cdata(value) => self.emit_cdata_content(value),
       Part::Element(node, children, closed) => {
         let mut nested = groups;
         if let Some(g) = groups

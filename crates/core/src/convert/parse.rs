@@ -1563,7 +1563,9 @@ impl ConvertState {
     tag.current_walk_index = 0;
     tag.child_text_node_index = 0;
     tag.contains_whitespace = false;
-    tag.excluded_from_markdown = false;
+    // CDATA checks visibility even while grouped rendering is deferred.
+    let in_template = self.depth_map[TAG_TEMPLATE as usize] > 0;
+    tag.excluded_from_markdown = in_template;
     tag.enter_skipped = false;
     tag.is_inline = h_inline;
     tag.excludes_text_nodes = h_excludes;
@@ -1587,7 +1589,6 @@ impl ConvertState {
     let tag = &mut self.stack[idx];
     let mut skip_node = false;
     let mut filter_excluded = false;
-    let in_template = self.depth_map[TAG_TEMPLATE as usize] > 0;
 
     if !super::MARKDOWN_ONLY_EDGE && self.has_plugins {
       if self.has_tailwind {
@@ -2455,21 +2456,28 @@ impl ConvertState {
     }
 
     if !content.is_empty() {
-      let excluded = self
-        .stack
-        .last()
-        .is_some_and(|n| n.excluded_from_markdown || n.excludes_text_nodes);
-      if !excluded {
-        let depth = self.depth;
-        let index = self.stack.last().map_or(0, |n| n.current_walk_index);
-        self.emit_text(content, false, depth, index as usize);
-      }
-      if let Some(parent) = self.stack.last_mut() {
-        parent.current_walk_index += 1;
-        parent.child_text_node_index += 1;
-      }
+      self.emit_cdata_content(content);
     }
     self.close_node();
+  }
+
+  pub(super) fn emit_cdata_content(&mut self, content: &str) {
+    let excluded = self
+      .stack
+      .last()
+      .is_some_and(|n| n.excluded_from_markdown || n.excludes_text_nodes);
+    if !excluded {
+      #[cfg(feature = "grouped")]
+      if !MARKDOWN_ONLY_EDGE && self.groups.is_some() && self.group_cdata(content) {
+        return;
+      }
+      let index = self.stack.last().map_or(0, |n| n.current_walk_index);
+      self.emit_text(content, false, self.depth, index as usize);
+    }
+    if let Some(parent) = self.stack.last_mut() {
+      parent.current_walk_index += 1;
+      parent.child_text_node_index += 1;
+    }
   }
 
   #[inline]

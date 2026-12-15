@@ -57,6 +57,18 @@ async function* bytes(html: string) {
 }
 
 describe.each(engines)('grouped lists $name', ({ engine }) => {
+  it.each([
+    ['<template><span><![CDATA[secret]]></span></template>B', '- **A**: B'],
+    ['one<![CDATA[two]]>three', '- **A**: one[two]three'],
+    ['before<![CDATA[ x &amp; y   z ]]>after', '- **A**: before[ x &amp; y   z ]after'],
+  ])('preserves the visibility, position and literal content of %s', async (body, expected) => {
+    const html = `<dl><dt>A</dt><dd>${body}</dd></dl>`
+    const opts = { plugins: { tagOverrides: { dl, '#cdata-section': { enter: '[', exit: ']' } } } }
+    expect(engine.htmlToMarkdown(html, opts)).toBe(expected)
+    const stream = engine.streamHtmlToMarkdown(ReadableStream.from(bytes(html)), opts)
+    expect((await Array.fromAsync(stream)).join('')).toBe(expected)
+  })
+
   it('ignores discarded script text in the group budget', async () => {
     const script = 'x'.repeat(1024 * 1024 + 1)
     const chunks = ['<dl><dt>A</dt><dd><script>', script, '</script>B</dd></dl>']
