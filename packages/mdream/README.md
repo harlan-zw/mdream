@@ -391,7 +391,7 @@ interface MdreamOptions {
   extraction?: Record<string, (element: ExtractedElement) => void>
 
   /** Override tag rendering behavior. String values act as aliases. */
-  tagOverrides?: Record<string, TagOverride | GroupedList | string>
+  tagOverrides?: Record<string, TagOverride | string>
 
   /**
    * Hard-wrap prose at this many characters, breaking on word boundaries.
@@ -421,7 +421,7 @@ interface EngineOptions {
   origin?: string
   /** Cleanup rules from clean() in @mdream/js/clean */
   clean?: Cleaner
-  tagOverrides?: Record<string, TagOverride | GroupedList | string>
+  tagOverrides?: Record<string, TagOverride | string>
 
   /**
    * Hard-wrap prose at this many characters, breaking on word boundaries.
@@ -577,7 +577,7 @@ interface FilterOptions {
 By default, Markdown output keeps the HTML wrappers. To turn terms into bullets, pass the exported preset.
 
 ```ts
-import { definitionList, htmlToMarkdown } from 'mdream'
+import { definitionList, htmlToMarkdown } from 'mdream/grouped'
 
 const html = '<dl><dt>Since:</dt><dd>1.2</dd><dt>Parameters:</dt><dd>name</dd><dd>age</dd></dl>'
 htmlToMarkdown(html, { tagOverrides: definitionList })
@@ -590,7 +590,8 @@ htmlToMarkdown(html, { tagOverrides: definitionList })
   - age
 ```
 
-The CLI accepts `--preset definition-list`. Text and HTML output stay unchanged.
+For streams, import `streamHtmlToMarkdown` from the same Node entry. Text and HTML output stay unchanged.
+The JavaScript engine provides the same preset and Markdown converters in `@mdream/js/grouped`.
 
 The preset is plain data. Use the same object in JSON or change individual child rules.
 
@@ -621,6 +622,21 @@ The preset also skips table cells and preformatted text.
 
 Streams hold a candidate until its closing tag. Containers over 1 MiB or reaching 64 open elements keep the default rendering.
 A single markup token over 1 MiB disables grouping for the rest of the input.
+
+For browser or edge WASM, install `@mdream/js` and import only the HTML preprocessor.
+The WASM binary stays unchanged.
+
+```ts
+import { createHtmlGrouper, definitionList } from '@mdream/js/grouped'
+import { htmlToMarkdown } from 'mdream/browser'
+
+const feed = createHtmlGrouper(definitionList)
+const markdown = await htmlToMarkdown(feed('<dl><dt>Since:</dt><dd>1.2</dd></dl>', true))
+```
+
+Create one `feed` per document. For streams, pass each `feed(chunk)` to `stream.processChunk`.
+Pass `feed('', true)` to `stream.processChunk` before calling `stream.finish()`.
+If you use filters or extraction, pass their selectors as the second argument to `createHtmlGrouper`.
 
 ### Minimal Preset
 
@@ -1050,7 +1066,7 @@ interface SplitterOptions {
   plugins?: Plugin[]
 
   /** Custom tag output or aliases */
-  tagOverrides?: Record<string, TagOverride | GroupedList | string>
+  tagOverrides?: Record<string, TagOverride | string>
 
   /** Cleanup rules from clean() in @mdream/js/clean */
   clean?: Cleaner

@@ -1,6 +1,7 @@
 import { readFileSync } from 'node:fs'
+import { createHtmlGrouper } from '@mdream/js/grouped'
 import { describe, expect, it } from 'vitest'
-import { definitionList } from '../../../src/index'
+import { definitionList } from '../../../src/grouped'
 import * as wasm from '../../../src/wasm'
 import { engines } from '../../utils/engines'
 
@@ -18,6 +19,10 @@ const javadoc = `<dl class="notes">
 </dl>`
 const examples = [
   [simple, '- **HTML**: Language'],
+  ...['<!-->', '<!--->', '<!-- note --!>'].map(comment => [
+    `<dl><dt>A</dt><dd>B</dd>${comment}<dt>C</dt><dd>D</dd><!-- end --></dl>`,
+    '- **A**: B\n- **C**: D',
+  ] as const),
   [`<a title=Bob's>x</a>${simple}`, 'x\n\n- **HTML**: Language'],
   ['<dl><dt>X</dt><dd><a href=https://example.com/>link</a></dd></dl>', '- **X**: [link](https://example.com/)'],
   [javadoc, '- **Since:** 1.2\n- **Parameters:**\n  - `name` - the name\n  - `age` - the age\n- **Returns:** the greeting'],
@@ -85,16 +90,19 @@ describe.each(engines)('grouped lists $name', ({ engine }) => {
   })
 })
 
-it('passes a serialized preset through the WASM one-shot and streaming bindings', async () => {
+it('prepares a serialized preset for the unchanged WASM one-shot and streaming bindings', async () => {
   await wasm.default({ module_or_path: readFileSync(new URL('../../../wasm/mdream_edge_bg.wasm', import.meta.url)) })
-  const tagOverrides = JSON.parse(JSON.stringify(wasm.definitionList))
+  const tagOverrides = JSON.parse(JSON.stringify(definitionList))
   for (const [html, expected] of [...examples, [filteredLabel, '- **Label text**: value'] as const]) {
-    const opts = html === filteredLabel ? { tagOverrides, filter } : { tagOverrides }
-    expect(wasm.htmlToMarkdown(html, opts)).toBe(expected)
+    const opts = html === filteredLabel ? { filter } : {}
+    const prepare = () => createHtmlGrouper(tagOverrides, opts.filter?.exclude)
+    expect(wasm.htmlToMarkdown(prepare()(html, true), opts)).toBe(expected)
     const stream = new wasm.MarkdownStream(opts)
+    const feed = prepare()
     let result = ''
     for (const char of html)
-      result += stream.processChunk(char)
+      result += stream.processChunk(feed(char))
+    result += stream.processChunk(feed('', true))
     expect(result + stream.finish()).toBe(expected)
     stream.free()
   }
@@ -118,7 +126,7 @@ it('accepts the same JSON fixtures in JS, NAPI and WASM', async () => {
   for (const { html, options, expected } of cases) {
     for (const { engine } of engines)
       expect(engine.htmlToMarkdown(html, { plugins: options })).toBe(expected)
-    expect(wasm.htmlToMarkdown(html, options)).toBe(expected)
+    expect(wasm.htmlToMarkdown(createHtmlGrouper(options.tagOverrides)(html, true))).toBe(expected)
   }
 })
 
@@ -152,6 +160,24 @@ describe.each(engines)('group boundaries $name', ({ engine }) => {
       dt: node => terms.push(node.textContent),
     } } })
     expect(terms).toEqual(['HTML'])
+  })
+
+  it('keeps commas in selector attributes', () => {
+    const filter = { exclude: ['p[title="a,dl.x"]'] }
+    expect(engine.htmlToMarkdown(simple, { plugins: { ...options.plugins, filter } })).toBe('- **HTML**: Language')
+  })
+
+  it('keeps bare nested emphasis visible to selectors', async () => {
+    const html = '<dl><dt>Label <b>secret</b></dt><dd>body</dd></dl>'
+    const opts = { plugins: { ...options.plugins, filter: { exclude: ['b'] } } }
+    expect(engine.htmlToMarkdown(html, opts)).not.toContain('secret')
+    const chunks = engine.streamHtmlToMarkdown(ReadableStream.from(bytes(html)), opts)
+    expect((await Array.fromAsync(chunks)).join('')).not.toContain('secret')
+    const values: string[] = []
+    engine.htmlToMarkdown(html, { plugins: { ...options.plugins, extraction: {
+      b: node => values.push(node.textContent),
+    } } })
+    expect(values).toEqual(['secret'])
   })
 
   it('filters nested emphasis before rendering the label', async () => {

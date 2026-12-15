@@ -1,8 +1,8 @@
 #!/usr/bin/env node
 import { Readable } from 'node:stream'
-import { definitionList, streamHtmlToMarkdown } from 'mdream'
+import { streamHtmlToMarkdown } from 'mdream'
 
-const USAGE = 'Usage: mdream [--origin <url>] [--preset minimal|definition-list] [--wrap-width <n>] [--format markdown|text|html] [--text]\nPipe HTML via stdin, outputs Markdown, plain text, or safe HTML to stdout.\n'
+const USAGE = 'Usage: mdream [--origin <url>] [--preset minimal] [--wrap-width <n>] [--format markdown|text|html] [--text]\nPipe HTML via stdin, outputs Markdown, plain text, or safe HTML to stdout.\n'
 
 function fail(message) {
   process.stderr.write(`${message}\n`)
@@ -31,8 +31,8 @@ for (let i = 0; i < args.length; i++) {
   }
   else if (flag === '--preset') {
     preset = takeValue()
-    if (preset !== 'minimal' && preset !== 'definition-list')
-      fail(`Unknown preset: ${preset}. Use --preset minimal or --preset definition-list.`)
+    if (preset !== 'minimal')
+      fail(`Unknown preset: ${preset}. Use --preset minimal.`)
   }
   else if (flag === '--wrap-width') {
     wrapWidth = Number.parseInt(takeValue(), 10) || undefined
@@ -59,7 +59,7 @@ for (let i = 0; i < args.length; i++) {
   }
 }
 
-const options = { tagOverrides: preset === 'definition-list' ? definitionList : undefined, origin, minimal: preset === 'minimal', wrapWidth, format }
+const options = { origin, minimal: preset === 'minimal', wrapWidth, format }
 const stream = Readable.toWeb(process.stdin)
 for await (const chunk of streamHtmlToMarkdown(stream, options)) {
   if (chunk?.length)

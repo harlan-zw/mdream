@@ -62,7 +62,7 @@ assert_eq!(result.markdown, "- **Since:** 1.2");
 ```
 
 Use `.stream(options, format)` for streaming and `.split(html, options, &split_options)` to keep items together.
-The CLI accepts `--preset definition-list`. The default keeps the HTML wrappers.
+The default keeps the HTML wrappers.
 
 One inline definition follows its term. Multiple definitions become nested bullets.
 A missing definition, consecutive terms, a block term or an unexpected direct child preserves the original list.

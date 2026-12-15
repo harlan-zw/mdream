@@ -11,4 +11,3 @@ export function htmlToMarkdown(): never {
 export function streamHtmlToMarkdown(): never {
   throw new TypeError('In a browser bundle, import streamHtmlToMarkdown from \'mdream/browser\'.')
 }
-export { definitionList } from './grouped-list.js'

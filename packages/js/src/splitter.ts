@@ -11,7 +11,7 @@ import {
   TAG_LI,
   TEXT_NODE,
 } from './const'
-import { createGrouping } from './grouping'
+import { groupedRanges } from './grouped-ranges'
 import { createMarkdownProcessor, trimAsciiWhitespaceEnd } from './markdown-processor'
 import { assertEngineOptions, checkClean } from './option-shape'
 import { createOutputPositions } from './output-positions'
@@ -229,9 +229,7 @@ export function* htmlToMarkdownSplitChunksStream(
   assertEngineOptions(options, 'splitter')
   checkClean(options)
   const opts = createOptions(options)
-  const ranges: [number, number][] | undefined = options.tagOverrides && !opts.returnEachLine ? [] : undefined
-  if (options.tagOverrides)
-    html = createGrouping(options.tagOverrides, opts.resolvedPlugins, ranges)?.(html, true) ?? html
+  const ranges = (options as SplitterOptions & { [groupedRanges]?: [number, number][] })[groupedRanges]
 
   if (opts.chunkOverlap >= opts.chunkSize) {
     throw new Error('chunkOverlap must be less than chunkSize')
@@ -404,6 +402,19 @@ function* chunkSections(
   items: { start: number, end: number }[],
 ): Generator<MarkdownChunk, void, undefined> {
   const regions = codeRegions(markdown)
+  // A fence can enclose several generated items or cross an item boundary.
+  // Coalesce overlapping spans before choosing either a cut or an overlap.
+  if (items.length && regions.length) {
+    const spans = [...items, ...regions].sort((a, b) => a.start - b.start)
+    items.length = 0
+    for (const span of spans) {
+      const last = items.at(-1)
+      if (last && span.start < last.end)
+        last.end = Math.max(last.end, span.end)
+      else
+        items.push({ start: span.start, end: span.end })
+    }
+  }
   const newlines: number[] = []
   for (let index = markdown.indexOf('\n'); index !== -1; index = markdown.indexOf('\n', index + 1))
     newlines.push(index)

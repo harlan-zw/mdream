@@ -1,5 +1,4 @@
-import { htmlToMarkdown, streamHtmlToMarkdown, definitionList as tagOverrides } from '@mdream/js'
-import { htmlToMarkdownSplitChunks } from '@mdream/js/splitter'
+import { htmlToMarkdown, htmlToMarkdownSplitChunks, streamHtmlToMarkdown, definitionList as tagOverrides } from '@mdream/js/grouped'
 import { expect, it } from 'vitest'
 
 it('retains headings in unrelated lists', () => {
@@ -8,10 +7,30 @@ it('retains headings in unrelated lists', () => {
   expect(chunks.at(-1)?.metadata.headers?.h2).toBe('Heading')
 })
 
+it('keeps the enclosing code fence together when a group exceeds the chunk size', () => {
+  const html = '<x><dl><dt>Term</dt><dd>A long definition inside a code fence</dd></dl></x>'
+  const x = { enter: '```\n', exit: '\n```', isInline: false }
+  const options = { tagOverrides: { ...tagOverrides, x }, chunkSize: 20, chunkOverlap: 0 }
+  const chunks = htmlToMarkdownSplitChunks(html, options)
+  expect(chunks.map(c => c.content)).toEqual([htmlToMarkdown(html, { tagOverrides: options.tagOverrides })])
+})
+
 it('leaves the stream unlocked after invalid grouping', async () => {
   const input = new ReadableStream<string>({ start: controller => controller.close() })
   const dl = { ...tagOverrides.dl, tagOverrides: { dt: 'invalid' } }
   await expect(Array.fromAsync(streamHtmlToMarkdown(input, { tagOverrides: { dl } }))).rejects.toThrow(/label/)
+  expect(input.locked).toBe(false)
+})
+
+it('releases the input reader when the caller stops early', async () => {
+  const input = new ReadableStream<string>({
+    start(controller) {
+      controller.enqueue('<p>Before</p><p>Next</p><dl><dt>Term</dt>')
+    },
+  })
+  const result = streamHtmlToMarkdown(input, { tagOverrides })
+  expect((await result.next()).value).toContain('Before')
+  await result.return()
   expect(input.locked).toBe(false)
 })
 

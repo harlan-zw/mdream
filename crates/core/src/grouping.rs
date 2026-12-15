@@ -1,5 +1,7 @@
 //! Group only opted-in containers. Hold source until validation succeeds so
 //! that a late invalid child can fall back without rolling back the renderer.
+use crate::selector::{ParsedSelectorList, parse_css_selector_list};
+use crate::types::ParsedSelector;
 use crate::{HtmlToMarkdownOptions, MarkdownStreamProcessor, MdreamResult, OutputFormat};
 use std::collections::HashMap;
 
@@ -94,15 +96,11 @@ impl GroupedLists {
       );
     groups.rules.retain(|name, group| {
       group.valid()
-        && !selectors.clone().any(|s| {
-          s.split(',').any(|part| {
-            let tag = part
-              .trim()
-              .split(['.', '#', '['])
-              .next()
-              .unwrap_or_default();
-            tag == name || group.tag_overrides.contains_key(tag)
-          })
+        && !selectors.clone().any(|s| match parse_css_selector_list(s) {
+          ParsedSelectorList::Single(part) => group.selected(name, &part),
+          ParsedSelectorList::Multiple(parts) => {
+            parts.iter().any(|part| group.selected(name, part))
+          }
         })
         && !entries.is_some_and(|entries| {
           entries
@@ -134,18 +132,15 @@ impl GroupedLists {
   }
 
   /// Create a streaming converter with the same grouping rules.
-  pub fn stream(
-    self,
-    options: HtmlToMarkdownOptions,
-    format: OutputFormat,
-  ) -> MarkdownStreamProcessor {
-    if self.0.is_none() {
-      return MarkdownStreamProcessor::new_with_format(options, format);
+  pub fn stream(self, options: HtmlToMarkdownOptions, format: OutputFormat) -> GroupedStream {
+    GroupedStream {
+      grouping: if self.0.is_some() {
+        self.prepare(&options, format)
+      } else {
+        None
+      },
+      inner: MarkdownStreamProcessor::new_with_format(options, format),
     }
-    let grouping = self.prepare(&options, format);
-    let mut stream = MarkdownStreamProcessor::new_with_format(options, format);
-    stream.grouping = grouping;
-    stream
   }
 
   /// Keep top-level list items together when applying size limits.
@@ -165,7 +160,50 @@ impl GroupedLists {
   }
 }
 
+/// Optional input adapter. The ordinary stream carries no grouping state.
+pub struct GroupedStream {
+  grouping: Option<Box<Grouping>>,
+  inner: MarkdownStreamProcessor,
+}
+
+impl GroupedStream {
+  pub fn process_chunk(&mut self, chunk: &str) -> String {
+    match &mut self.grouping {
+      Some(group) => self.inner.process_chunk(&group.feed(chunk, false)),
+      None => self.inner.process_chunk(chunk),
+    }
+  }
+
+  pub fn finish(&mut self) -> String {
+    if let Some(group) = self.grouping.as_mut() {
+      self.inner.buffer.push_str(&group.feed("", true));
+    }
+    self.inner.finish()
+  }
+
+  pub fn take_extracted(&mut self) -> Option<Vec<crate::types::ExtractedElement>> {
+    self.inner.take_extracted()
+  }
+
+  pub fn frontmatter(&self) -> Option<Vec<(String, String)>> {
+    self.inner.frontmatter()
+  }
+}
+
 impl GroupedList {
+  fn selected(&self, container: &str, selector: &ParsedSelector) -> bool {
+    let source = |tag: &str| tag == container || self.tag_overrides.contains_key(tag);
+    match selector {
+      ParsedSelector::Tag(tag) => {
+        source(tag) || style(tag) == style(&self.tag_overrides[&self.group_by].target)
+      }
+      ParsedSelector::Compound(parts) => parts
+        .iter()
+        .any(|part| matches!(part, ParsedSelector::Tag(tag) if source(tag))),
+      _ => false,
+    }
+  }
+
   fn valid(&self) -> bool {
     self.tag_overrides.contains_key(&self.group_by)
       && self.tag_overrides.iter().all(|(key, rule)| {
@@ -478,9 +516,13 @@ impl Grouping {
     let comment = self.source[start..].starts_with("<!--");
     let bytes = self.source.as_bytes();
     if comment {
-      let at = (start + 4).max(self.scanned.saturating_sub(2));
-      if let Some(pos) = bytes[at..].windows(3).position(|w| w == b"-->") {
-        return Some(at + pos + 3);
+      let at = (start + 4).max(self.scanned);
+      for i in at..bytes.len() {
+        if bytes[i] == b'>'
+          && (i == start + 4 || bytes[..i].ends_with(b"--") || bytes[..i].ends_with(b"--!"))
+        {
+          return Some(i + 1);
+        }
       }
     } else {
       for (i, &c) in bytes.iter().enumerate().skip((start + 1).max(self.scanned)) {

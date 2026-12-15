@@ -73,7 +73,7 @@ export function createClassSelector(selector: string): SelectorMatcher {
   }
 }
 
-function findAttributeEnd(selector: string, start: number): number {
+export function findAttributeEnd(selector: string, start: number): number {
   let quote = 0
   for (let i = start + 1; i < selector.length; i++) {
     const char = selector.charCodeAt(i)

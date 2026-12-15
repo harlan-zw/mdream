@@ -54,6 +54,10 @@
       },
       "default": "./dist/index.mjs"
     },
+    "./grouped": {
+      "types": "./dist/grouped.d.mts",
+      "default": "./dist/grouped.mjs"
+    },
     "./browser": {
       "mdream-markdown": {
         "types": "./dist/browser-markdown.d.mts",

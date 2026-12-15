@@ -6,6 +6,7 @@ export default defineBuildConfig({
       type: 'bundle',
       input: [
         './src/index.ts',
+        './src/grouped.ts',
         './src/text.ts',
         './src/html.ts',
         './src/clean.ts',

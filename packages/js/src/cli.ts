@@ -6,7 +6,7 @@ import { fileURLToPath } from 'node:url'
 import { cac } from 'cac'
 import { dirname, join } from 'pathe'
 import { streamHtmlToSafeHtml } from './html'
-import { definitionList, streamHtmlToMarkdown } from './index'
+import { streamHtmlToMarkdown } from './index'
 import { withMinimalPreset } from './preset/minimal'
 import { streamHtmlToText } from './text'
 
@@ -31,12 +31,9 @@ async function streamingConvert(options: CliOptions = {}) {
     wrapWidth: options.wrapWidth ? Number(options.wrapWidth) || undefined : undefined,
   }
 
-  if (options.preset === 'definition-list') {
-    conversionOptions.tagOverrides = definitionList
-  }
-  else if (options.preset !== undefined) {
+  if (options.preset !== undefined) {
     if (options.preset !== 'minimal') {
-      process.stderr.write(`Unknown preset: ${options.preset}. Use --preset minimal or --preset definition-list.\n`)
+      process.stderr.write(`Unknown preset: ${options.preset}. Use --preset minimal.\n`)
       process.exitCode = 1
       return
     }
@@ -111,7 +108,7 @@ const cli = cac()
 
 cli.command('[options]', 'Convert HTML from stdin to Markdown on stdout (JS engine)')
   .option('--origin <url>', 'Origin URL for resolving relative image paths')
-  .option('--preset <preset>', 'Conversion presets: minimal, definition-list')
+  .option('--preset <preset>', 'Conversion presets: minimal')
   .option('--wrap-width <n>', 'Hard-wrap prose at <n> characters on word boundaries')
   .option('--format <format>', 'Output format: markdown, text, html')
   .option('--text', 'Alias for --format text')

@@ -356,7 +356,7 @@ const markdown = htmlToMarkdown(html, {
 |---|---|---|---|
 | `origin` | `string` | `undefined` | Origin URL for resolving relative image paths and internal links |
 | `plugins` | `Plugin[]` | `undefined` | Explicit conversion plugins, applied in array order |
-| `tagOverrides` | `Record<string, TagOverride \| GroupedList \| string>` | `undefined` | Custom tag output, aliases or grouped lists |
+| `tagOverrides` | `Record<string, TagOverride \| string>` | `undefined` | Custom tag output or aliases |
 | `clean` | `Cleaner` | `undefined` | Cleanup rules from `clean()` in `@mdream/js/clean` (see [CleanOptions](#cleanoptions)). Streams apply them too. With `fragments`, a stream yields all output at the end. |
 | `wrapWidth` | `number` | `undefined` | Hard-wrap prose at this many characters on word boundaries |
 
@@ -367,7 +367,7 @@ Any other key throws a `TypeError` that names the key.
 By default, Markdown output keeps the HTML wrappers. To turn terms into bullets, pass the exported preset.
 
 ```ts
-import { definitionList, htmlToMarkdown } from '@mdream/js'
+import { definitionList, htmlToMarkdown } from '@mdream/js/grouped'
 
 const html = '<dl><dt>Since:</dt><dd>1.2</dd><dt>Parameters:</dt><dd>name</dd><dd>age</dd></dl>'
 htmlToMarkdown(html, { tagOverrides: definitionList })
@@ -380,7 +380,8 @@ htmlToMarkdown(html, { tagOverrides: definitionList })
   - age
 ```
 
-The CLI accepts `--preset definition-list`. Text and HTML output stay unchanged.
+Import `streamHtmlToMarkdown` or `htmlToMarkdownSplitChunks` from the same entry for streams or chunks.
+The default converter stays independent of the grouping code.
 
 The preset is plain data. Use the same object in JSON or change individual child rules.
 

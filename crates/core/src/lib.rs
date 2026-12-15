@@ -1,8 +1,6 @@
 pub(crate) mod consts;
 pub(crate) mod convert;
 pub(crate) mod entities;
-mod grouping;
-pub use grouping::{GroupChild, GroupedList, GroupedLists};
 pub(crate) mod scan;
 pub(crate) mod selector;
 pub mod splitter;
@@ -123,7 +121,6 @@ fn take_extracted(state: &mut ConvertState) -> Option<Vec<types::ExtractedElemen
 ///
 /// Feed chunks of HTML via `process_chunk()`, then call `finish()` for remaining output.
 pub struct MarkdownStreamProcessor {
-  grouping: Option<Box<grouping::Grouping>>,
   state: ConvertState,
   buffer: String,
 }
@@ -140,7 +137,6 @@ impl MarkdownStreamProcessor {
     // One-shot conversion does not pay for link hold bookkeeping.
     state.streaming = true;
     Self {
-      grouping: None,
       state,
       buffer: String::new(),
     }
@@ -155,8 +151,6 @@ impl MarkdownStreamProcessor {
   }
 
   pub fn process_chunk(&mut self, chunk: &str) -> String {
-    let grouped = self.grouping.as_mut().map(|group| group.feed(chunk, false));
-    let chunk = grouped.as_deref().unwrap_or(chunk);
     if self.buffer.is_empty() {
       let consumed = self.state.process_html(chunk);
       self.buffer.push_str(&chunk[consumed..]);
@@ -191,9 +185,6 @@ impl MarkdownStreamProcessor {
   }
 
   pub fn finish(&mut self) -> String {
-    if let Some(group) = self.grouping.as_mut() {
-      self.buffer.push_str(&group.feed("", true));
-    }
     let buffer = std::mem::take(&mut self.buffer);
     let consumed = if buffer.is_empty() {
       0
@@ -1287,3 +1278,8 @@ mod capped_pre_text {
     }
   }
 }
+
+#[cfg(not(mdream_edge_wasm))]
+mod grouping;
+#[cfg(not(mdream_edge_wasm))]
+pub use grouping::{GroupChild, GroupedList, GroupedLists, GroupedStream};

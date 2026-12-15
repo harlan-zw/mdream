@@ -1,16 +1,15 @@
-import type { GroupedList } from './grouped-list'
 import type { TagHandler, TagOverride } from './types'
 import { TagIdMap } from './const'
 
 export function buildTagOverrideHandlers(
-  overrides: Record<string, TagOverride | GroupedList | string>,
+  overrides: Record<string, TagOverride | string>,
   tagHandlers: Record<number, TagHandler>,
 ): Map<string, TagHandler> {
   const result = new Map<string, TagHandler>()
 
   for (const tagName in overrides) {
     const override = overrides[tagName]
-    if (!override || (typeof override === 'object' && 'groupBy' in override))
+    if (!override)
       continue
 
     if (typeof override === 'string') {

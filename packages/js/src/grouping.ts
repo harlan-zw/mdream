@@ -1,6 +1,7 @@
 import type { GroupedList } from './grouped-list'
-import type { EngineOptions, TransformPlugin } from './types'
+import type { TagOverride } from './types'
 import { checkGroup } from './grouped-list'
+import { findAttributeEnd } from './libs/query-selector'
 import { decodeHTMLEntities } from './utils'
 
 // Keep source offsets until the closing tag. A late invalid child must undo
@@ -155,23 +156,38 @@ function render(source: string, root: Element, rules: Map<string, GroupedList>):
 }
 
 // Only built-in filters and extraction declare selectors. Custom hooks see mapped nodes.
-function selectsSource(plugin: TransformPlugin & { sourceSelectors?: () => string[] }, name: string, rule: GroupedList) {
-  return plugin.sourceSelectors?.().some(selector => selector.split(',').some((part) => {
-    const tag = part.trim().split(/[.#[\]]/, 1)[0]!
-    return tag === name || Object.hasOwn(rule.tagOverrides, tag)
-  }))
+function selectsSource(selector: string, name: string, rule: GroupedList) {
+  let start = 0
+  for (let i = 0; i <= selector.length; i++) {
+    if (selector[i] === '[') {
+      const end = findAttributeEnd(selector, i)
+      i = end < 0 ? selector.length - 1 : end
+    }
+    else if (i === selector.length || selector[i] === ',') {
+      const part = selector.slice(start, i).trim()
+      const tag = part.split(/[.#[\]]/, 1)[0]!
+      if (tag === name || Object.hasOwn(rule.tagOverrides, tag)
+        || style(part) === style(rule.tagOverrides[rule.groupBy] as string)) {
+        return true
+      }
+      start = i + 1
+    }
+  }
+  return false
 }
 
 // A streaming lexical pass runs only for grouped overrides. It never runs
 // plugins or decodes body text. The normal converter receives each byte once.
-export function createGrouping(overrides: NonNullable<EngineOptions['tagOverrides']>, plugins: TransformPlugin[], ranges?: [number, number][]) {
+export type Overrides = Record<string, TagOverride | GroupedList | string>
+
+export function createGrouping(overrides: Overrides, selectors: string[], ranges?: [number, number][]) {
   let rules: Map<string, GroupedList> | undefined
   for (const [name, rule] of Object.entries(overrides)) {
     if (!rule || typeof rule === 'string' || !('groupBy' in rule))
       continue
     checkGroup(rule)
     // A selector on a source tag must see that element before any remapping.
-    if (plugins.some(plugin => selectsSource(plugin, name, rule)))
+    if (selectors.some(selector => selectsSource(selector, name, rule)))
       continue
     if (!Object.keys(rule.tagOverrides).some(child => Object.hasOwn(overrides, child)))
       (rules ??= new Map()).set(name, rule)
@@ -204,10 +220,12 @@ function scanner(rules: Map<string, GroupedList>, ranges?: [number, number][]) {
 
   function tagEnd(start: number): number {
     if (source.startsWith('<!--', start)) {
-      const end = source.indexOf('-->', Math.max(start + 4, scanned - 2))
-      if (end < 0)
-        scanned = source.length
-      return end < 0 ? -1 : end + 3
+      for (let i = Math.max(start + 4, scanned); i < source.length; i++) {
+        if (source[i] === '>' && (i === start + 4 || source.endsWith('--', i) || source.endsWith('--!', i)))
+          return i + 1
+      }
+      scanned = source.length
+      return -1
     }
     for (let i = Math.max(start + 1, scanned); i < source.length; i++) {
       const c = source.charCodeAt(i)

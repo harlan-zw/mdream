@@ -1,4 +1,3 @@
-import type { GroupedList } from './grouped-list.js'
 import { htmlToMarkdown as _htmlToMarkdown, MarkdownStream as _MarkdownStream } from '../napi/index.mjs'
 import { convertResult, pumpStream } from './convert.js'
 import { resolveOptions } from './resolve-options.js'
@@ -76,7 +75,7 @@ export interface MdreamOptions {
   /** Extract elements matching CSS selectors */
   extraction?: Record<string, (element: ExtractedElement) => void>
   /** Tag overrides. String values act as aliases */
-  tagOverrides?: Record<string, TagOverride | GroupedList | string>
+  tagOverrides?: Record<string, TagOverride | string>
   /**
    * Hard-wrap prose at this many characters, breaking on word boundaries.
    * Applied inline during conversion (zero-cost when unset). Code blocks,
@@ -112,4 +111,3 @@ export async function* streamHtmlToMarkdown(
     takeData: () => stream.takeData(),
   }, htmlStream, resolved)
 }
-export { definitionList, type GroupedList } from './grouped-list.js'

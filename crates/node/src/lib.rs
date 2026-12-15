@@ -300,7 +300,7 @@ pub fn html_to_markdown(
 
 #[napi]
 pub struct MarkdownStream {
-  inner: mdream::MarkdownStreamProcessor,
+  inner: mdream::GroupedStream,
 }
 
 #[napi]
