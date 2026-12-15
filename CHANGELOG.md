@@ -1,5 +1,16 @@
 # Changelog
 
+## 2.3.0
+
+Mdream now supports CPython 3.10 and newer. Install it with `python -m pip install mdream`.
+Use `mdream.html_to_markdown()` for one-shot conversion or `mdream.MarkdownStream` for chunks.
+[Python guide](https://github.com/harlan-zw/mdream/tree/v2.3.0/crates/python) · [#521](https://github.com/harlan-zw/mdream/pull/521)
+
+Both Markdown engines resolve fragment links and images against an eligible document base.
+[#511](https://github.com/harlan-zw/mdream/pull/511)
+
+> [Codex](https://openai.com/codex/) drafted these release notes.
+
 ## 2.2.1
 
 Both Markdown engines preserve literal text and code across more formatting boundaries.
