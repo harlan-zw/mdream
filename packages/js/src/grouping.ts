@@ -397,15 +397,14 @@ function scanner(rules: Map<string, GroupedList>, ranges?: [number, number][], f
       if (!invalid) {
         let parent = stack.at(-1)
         if (parent && (parent.name === 'p' || parent.name === 'li')
-          && (close ? stack.at(-2)?.name === name : parent.name === name)) {
+          && (close ? stack.at(-2)?.name === name : parent.name === 'p' ? closesP.has(name) : name === 'li')) {
           parent.close = parent.end = offset
           stack.pop()
           parent = stack.at(-1)
         }
-        const parentRule = rules.get(stack.at(-2)?.name ?? '')
-        // HTML permits omitted end tags before the next term or definition.
-        if (parent && parentRule && Object.hasOwn(parentRule.tagOverrides, parent.name)
-          && ((!close && Object.hasOwn(parentRule.tagOverrides, name)) || (close && name === stack.at(-2)?.name))) {
+        // Only the HTML grammar can imply a close. A rule cannot end an excluded ancestor.
+        if (parent && (parent.name === 'dt' || parent.name === 'dd')
+          && (close ? stack.at(-2)?.name === name : name === 'dt' || name === 'dd')) {
           parent.close = parent.end = offset
           stack.pop()
           parent = stack.at(-1)

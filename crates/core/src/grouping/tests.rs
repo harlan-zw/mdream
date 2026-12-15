@@ -52,6 +52,26 @@ fn ignores_discarded_punctuation() {
 }
 
 #[test]
+fn mapped_tag_names_do_not_imply_end_tags() {
+  let html = r#"<section><span class="private">Name<div>Secret</div></section>"#;
+  let child = |tag: &str| GroupChild {
+    target: tag.into(),
+    join_single: None,
+  };
+  let mut groups = GroupedLists::default();
+  groups.insert(
+    "section".into(),
+    GroupedList {
+      ordered: false,
+      group_by: "span".into(),
+      tag_overrides: HashMap::from([("span".into(), child("strong")), ("div".into(), child("p"))]),
+    },
+  );
+  let output = groups.convert(html, Default::default(), OutputFormat::Markdown);
+  assert_eq!(output.markdown, html_to_markdown(html, Default::default()));
+}
+
+#[test]
 fn inline_groups_cannot_close_excluded_paragraphs() {
   let groups = || {
     let mut groups = GroupedLists::definition_list();

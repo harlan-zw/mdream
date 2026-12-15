@@ -610,6 +610,8 @@ impl Grouping {
       && self.stack.len() >= 2
       && (if close {
         self.stack[self.stack.len() - 2].name == name
+      } else if top.name == "p" {
+        closes_paragraph(&name)
       } else {
         top.name == name
       })
@@ -620,21 +622,19 @@ impl Grouping {
       self.stack.last_mut()?.children.push(child);
     }
     let len = self.stack.len();
-    if len >= 2 {
-      let parent = &self.stack[len - 2];
-      if let Some(rule) = self.rules.get(&parent.name)
-        && rule.tag_overrides.contains_key(&self.stack[len - 1].name)
-        && (if close {
-          name == parent.name
-        } else {
-          rule.tag_overrides.contains_key(&name)
-        })
-      {
-        let mut child = self.stack.pop()?;
-        child.close = start;
-        child.end = start;
-        self.stack.last_mut()?.children.push(child);
-      }
+    // A configured sibling cannot implicitly close an arbitrary source element.
+    if len >= 2
+      && matches!(self.stack[len - 1].name.as_str(), "dt" | "dd")
+      && (if close {
+        name == self.stack[len - 2].name
+      } else {
+        matches!(name.as_str(), "dt" | "dd")
+      })
+    {
+      let mut child = self.stack.pop()?;
+      child.close = start;
+      child.end = start;
+      self.stack.last_mut()?.children.push(child);
     }
     let el = if close {
       let mut el = self.stack.pop()?;
