@@ -5,6 +5,9 @@ use crate::types::ParsedSelector;
 use crate::{HtmlToMarkdownOptions, MarkdownStreamProcessor, MdreamResult, OutputFormat};
 use std::collections::HashMap;
 
+#[cfg(all(test, feature = "markdown"))]
+mod tests;
+
 #[derive(Debug, Clone)]
 pub struct GroupedList {
   pub ordered: bool,
@@ -64,10 +67,7 @@ impl GroupedLists {
     options: &HtmlToMarkdownOptions,
     format: OutputFormat,
   ) -> Option<Box<Grouping>> {
-    if crate::convert::MARKDOWN_ONLY_EDGE
-      || !cfg!(feature = "markdown")
-      || format != OutputFormat::default()
-    {
+    if format != OutputFormat::default() {
       return None;
     }
     let groups = self.0.as_mut()?;
@@ -156,7 +156,7 @@ impl GroupedLists {
     };
     let input = group.feed(html, true);
     let output = crate::html_to_markdown(&input, options);
-    crate::splitter::split(&output, split, input != html)
+    crate::splitter_impl::split_markdown(&output, split, input != html)
   }
 }
 
@@ -192,14 +192,23 @@ impl GroupedStream {
 
 impl GroupedList {
   fn selected(&self, container: &str, selector: &ParsedSelector) -> bool {
-    let source = |tag: &str| tag == container || self.tag_overrides.contains_key(tag);
+    let changed = |tag: &str| {
+      tag == container
+        || self.tag_overrides.contains_key(tag)
+        || matches!(tag, "li" | "ul")
+        || (self.ordered && tag == "ol")
+        || self.tag_overrides.values().any(|child| {
+          child.target == tag
+            || (child.join_single.is_some() && matches!(tag, "p" | "span" | "div"))
+        })
+    };
     match selector {
       ParsedSelector::Tag(tag) => {
-        source(tag) || style(tag) == style(&self.tag_overrides[&self.group_by].target)
+        changed(tag) || style(tag) == style(&self.tag_overrides[&self.group_by].target)
       }
       ParsedSelector::Compound(parts) => parts
         .iter()
-        .any(|part| matches!(part, ParsedSelector::Tag(tag) if source(tag))),
+        .any(|part| matches!(part, ParsedSelector::Tag(tag) if changed(tag))),
       _ => false,
     }
   }
@@ -622,8 +631,7 @@ impl Grouping {
 
   #[inline(never)]
   pub(crate) fn feed(&mut self, chunk: &str, last: bool) -> String {
-    // The reduced edge build does not accept overrides. Keep the scanner out of its binary.
-    if crate::convert::MARKDOWN_ONLY_EDGE || self.passthrough {
+    if self.passthrough {
       return chunk.to_owned();
     }
     self.source.push_str(chunk);

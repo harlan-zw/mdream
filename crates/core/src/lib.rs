@@ -3,6 +3,7 @@ pub(crate) mod convert;
 pub(crate) mod entities;
 pub(crate) mod scan;
 pub(crate) mod selector;
+#[cfg(not(any(test, feature = "grouped")))]
 pub mod splitter;
 pub(crate) mod tags;
 pub(crate) mod tailwind;
@@ -19,8 +20,7 @@ pub use types::{
   IsolateMainConfig, MdreamResult, OutputFormat, PluginConfig, TagOverrideConfig, TailwindConfig,
 };
 
-// `consts` is private. `get_tag_id` is its one public item: it resolves a tag
-// name to the ID that `TagOverrideConfig::alias_tag_id` takes.
+/// Resolve a tag name to the ID that `TagOverrideConfig::alias_tag_id` takes.
 pub use consts::get_tag_id;
 
 /// Convert HTML to Markdown in a single pass.
@@ -1279,7 +1279,21 @@ mod capped_pre_text {
   }
 }
 
-#[cfg(not(mdream_edge_wasm))]
+#[cfg(any(test, feature = "grouped"))]
 mod grouping;
-#[cfg(not(mdream_edge_wasm))]
+#[cfg(any(test, feature = "grouped"))]
 pub use grouping::{GroupChild, GroupedList, GroupedLists, GroupedStream};
+
+// Keep the extra splitter argument private to builds that use grouping.
+#[cfg(any(test, feature = "grouped"))]
+#[path = "splitter.rs"]
+mod splitter_impl;
+#[cfg(any(test, feature = "grouped"))]
+pub mod splitter {
+  pub use super::splitter_impl::*;
+
+  /// Split Markdown on headings, horizontal rules and size limits.
+  pub fn split_markdown(markdown: &str, opts: &SplitterOptions) -> Vec<MarkdownChunk> {
+    super::splitter_impl::split_markdown(markdown, opts, false)
+  }
+}

@@ -50,6 +50,7 @@ let remaining = stream.finish();
 
 ### Definition lists
 
+Enable the `grouped` Cargo feature with `cargo add mdream --features grouped`.
 Use `GroupedLists::definition_list()` to convert terms and their definitions to Markdown list items.
 
 ```rust

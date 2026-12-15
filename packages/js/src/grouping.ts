@@ -156,7 +156,7 @@ function render(source: string, root: Element, rules: Map<string, GroupedList>):
 }
 
 // Only built-in filters and extraction declare selectors. Custom hooks see mapped nodes.
-function selectsSource(selector: string, name: string, rule: GroupedList) {
+function selectsChangedTag(selector: string, name: string, rule: GroupedList) {
   let start = 0
   for (let i = 0; i <= selector.length; i++) {
     if (selector[i] === '[') {
@@ -167,6 +167,10 @@ function selectsSource(selector: string, name: string, rule: GroupedList) {
       const part = selector.slice(start, i).trim()
       const tag = part.split(/[.#[\]]/, 1)[0]!
       if (tag === name || Object.hasOwn(rule.tagOverrides, tag)
+        || tag === rule.as || tag === 'li' || tag === 'ul'
+        || Object.values(rule.tagOverrides).some(target => typeof target === 'string'
+          ? tag === target
+          : tag === 'p' || tag === 'span' || tag === 'div')
         || style(part) === style(rule.tagOverrides[rule.groupBy] as string)) {
         return true
       }
@@ -204,8 +208,8 @@ export function createGrouping(overrides: Record<string, SourceOverride | Groupe
     if (!rule || typeof rule === 'string' || !('groupBy' in rule))
       continue
     checkGroup(rule)
-    // A selector on a source tag must see that element before any remapping.
-    if (selectors.some(selector => selectsSource(selector, name, rule)))
+    // Filters and extraction must see the original elements, including absent tags.
+    if (selectors.some(selector => selectsChangedTag(selector, name, rule)))
       continue
     if (!Object.keys(rule.tagOverrides).some(child => Object.hasOwn(overrides, child)))
       (rules ??= new Map()).set(name, rule)

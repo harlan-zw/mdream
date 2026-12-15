@@ -166,18 +166,19 @@ fn backtick_fence_ends(s: &str) -> Vec<usize> {
   ends
 }
 
-/// Split markdown text into chunks based on headers, HRs, and size limits.
-pub fn split_markdown(markdown: &str, opts: &SplitterOptions) -> Vec<MarkdownChunk> {
-  split(markdown, opts, false)
-}
-
+#[cfg(any(test, feature = "grouped"))]
 fn starts_item(line: &str) -> bool {
   let rest = line.trim_start_matches(|c: char| c.is_ascii_digit());
   (line.starts_with("- ") || line.starts_with("* ") || line.starts_with("+ "))
     || (rest.len() < line.len() && (rest.starts_with(". ") || rest.starts_with(") ")))
 }
 
-pub(crate) fn split(markdown: &str, opts: &SplitterOptions, grouped: bool) -> Vec<MarkdownChunk> {
+/// Split markdown text into chunks based on headers, HRs, and size limits.
+pub fn split_markdown(
+  markdown: &str,
+  opts: &SplitterOptions,
+  #[cfg(any(test, feature = "grouped"))] grouped: bool,
+) -> Vec<MarkdownChunk> {
   assert!(
     opts.chunk_overlap < opts.chunk_size,
     "chunk_overlap must be less than chunk_size"
@@ -310,10 +311,12 @@ pub(crate) fn split(markdown: &str, opts: &SplitterOptions, grouped: bool) -> Ve
     *line_number += newline_count;
   };
 
+  #[cfg(any(test, feature = "grouped"))]
   let mut item_end = 0;
   for i in 0..line_count {
     let line = lines[i];
     let line_pos = line_starts[i];
+    #[cfg(any(test, feature = "grouped"))]
     if grouped && !opts.return_each_line && !in_code_block {
       if i < item_end {
         continue;
@@ -568,7 +571,7 @@ pub fn html_to_format_chunks(
   format: OutputFormat,
 ) -> Vec<MarkdownChunk> {
   let output = crate::html_to_format(html, md_opts, format);
-  split_markdown(&output, split_opts)
+  crate::splitter::split_markdown(&output, split_opts)
 }
 
 #[cfg(test)]

@@ -1,8 +1,27 @@
-use mdream::{
+use crate::{
   ExtractionConfig, FilterConfig, GroupChild, GroupedList, GroupedLists, HtmlToMarkdownOptions,
   OutputFormat, PluginConfig, html_to_markdown,
 };
 use std::collections::HashMap;
+
+#[test]
+fn filters_ignore_generated_elements() {
+  let html = "<dl><dt>A</dt><dd class='test'>value</dd><dt>B</dt><dd class='test'>text<ol><li>nested</li></ol></dd></dl>";
+  for tag in ["ul", "li", "strong", "span", "div", "p"] {
+    let opts = HtmlToMarkdownOptions::default().with_plugins(PluginConfig {
+      filter: Some(FilterConfig::include(&[tag])),
+      ..Default::default()
+    });
+    let expected = html_to_markdown(html, opts.clone());
+    let result =
+      GroupedLists::definition_list().convert(html, opts.clone(), OutputFormat::Markdown);
+    assert_eq!(result.markdown, expected, "{tag}");
+    let mut stream = GroupedLists::definition_list().stream(opts, OutputFormat::Markdown);
+    let mut output = stream.process_chunk(html);
+    output += &stream.finish();
+    assert_eq!(output, expected, "{tag}");
+  }
+}
 
 #[test]
 fn grouped_labels_keep_source_selection() {
@@ -29,7 +48,7 @@ fn grouped_labels_keep_source_selection() {
 #[test]
 fn comments_and_hidden_terms_keep_stream_parity() {
   let opts = HtmlToMarkdownOptions::default().with_plugins(PluginConfig {
-    filter: Some(FilterConfig::exclude(&[r#"p[title="a,dl.x"]"#])),
+    filter: Some(FilterConfig::exclude(&[r#"a[title="a,dl.x"]"#])),
     ..Default::default()
   });
   for comment in ["<!-->", "<!--->", "<!-- note --!>"] {
@@ -103,7 +122,7 @@ fn every_split_keeps_complete_groups_and_late_fallback() {
 
 #[test]
 fn keeps_oversize_items_whole() {
-  use mdream::splitter::SplitterOptions;
+  use crate::splitter::SplitterOptions;
   let chunks = GroupedLists::definition_list().split(
     "<dl><dt>Parameters:</dt><dd>A</dd><dd>B</dd><dt>X</dt><dd>Y</dd></dl>",
     Default::default(),

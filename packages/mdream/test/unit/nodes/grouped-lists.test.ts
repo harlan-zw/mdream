@@ -9,7 +9,7 @@ const { dl } = definitionList
 const options = { plugins: { tagOverrides: { dl } } }
 const simple = '<dl><dt>HTML</dt><dd>Language</dd></dl>'
 const filteredLabel = '<dl><dt>Label <strong hidden>hidden</strong><b class="skip">secret</b><strong class="omit">private</strong><strong>text</strong></dt><dd>value</dd></dl>'
-const filter = { exclude: ['.skip', 'strong.omit'] }
+const filter = { exclude: ['.skip', '.omit'] }
 const javadoc = `<dl class="notes">
   <dt>Since:</dt><dd>1.2</dd>
   <dt>Parameters:</dt>
@@ -163,19 +163,34 @@ describe.each(engines)('group boundaries $name', ({ engine }) => {
   })
 
   it('keeps commas in selector attributes', () => {
-    const filter = { exclude: ['p[title="a,dl.x"]'] }
+    const filter = { exclude: ['a[title="a,dl.x"]'] }
     expect(engine.htmlToMarkdown(simple, { plugins: { ...options.plugins, filter } })).toBe('- **HTML**: Language')
   })
 
-  it('keeps bare nested emphasis visible to selectors', async () => {
+  it.each(['ul', 'li', 'strong', 'strong.test', 'span', 'div', 'p'])('does not select generated %s elements', async (tag) => {
+    const html = '<dl><dt class="test">A</dt><dd class="test">value</dd><dt>B</dt><dd class="test">text<ol><li>nested</li></ol></dd></dl>'
+    const filter = { include: [tag] }
+    const expected = engine.htmlToMarkdown(html, { plugins: { filter } })
+    const opts = { plugins: { ...options.plugins, filter } }
+    expect(engine.htmlToMarkdown(html, opts)).toBe(expected)
+    const stream = engine.streamHtmlToMarkdown(ReadableStream.from(bytes(html)), opts)
+    expect((await Array.fromAsync(stream)).join('')).toBe(expected)
+    const values: string[] = []
+    engine.htmlToMarkdown(simple, { plugins: { ...options.plugins, extraction: {
+      [tag]: node => values.push(node.textContent),
+    } } })
+    expect(values).toEqual([])
+  })
+
+  it.each(['b', 'p[title="["], b', 'p[title="\'"], b'])('keeps bare nested emphasis visible to %s', async (selector) => {
     const html = '<dl><dt>Label <b>secret</b></dt><dd>body</dd></dl>'
-    const opts = { plugins: { ...options.plugins, filter: { exclude: ['b'] } } }
+    const opts = { plugins: { ...options.plugins, filter: { exclude: [selector] } } }
     expect(engine.htmlToMarkdown(html, opts)).not.toContain('secret')
     const chunks = engine.streamHtmlToMarkdown(ReadableStream.from(bytes(html)), opts)
     expect((await Array.fromAsync(chunks)).join('')).not.toContain('secret')
     const values: string[] = []
     engine.htmlToMarkdown(html, { plugins: { ...options.plugins, extraction: {
-      b: node => values.push(node.textContent),
+      [selector]: node => values.push(node.textContent),
     } } })
     expect(values).toEqual(['secret'])
   })

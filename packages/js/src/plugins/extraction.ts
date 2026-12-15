@@ -12,6 +12,7 @@ type ExtractionCallback = (element: ExtractedElement, state: PluginState) => voi
 export function extractionPlugin(selectors: Record<string, ExtractionCallback>): PluginSetup {
   // Parse selectors and create matcher-callback pairs
   const matcherCallbacks = Object.entries(selectors).map(([selector, callback]) => ({
+    selector,
     matcher: parseSelector(selector),
     callback,
   }))
@@ -19,7 +20,7 @@ export function extractionPlugin(selectors: Record<string, ExtractionCallback>):
 }
 
 /** Fresh hooks for one conversion: tracked elements belong to one document. */
-function createExtractionHooks(matcherCallbacks: { matcher: ReturnType<typeof parseSelector>, callback: ExtractionCallback }[]): TransformPlugin {
+function createExtractionHooks(matcherCallbacks: { selector: string, matcher: ReturnType<typeof parseSelector>, callback: ExtractionCallback }[]): TransformPlugin {
   // Track elements we're currently collecting content for
   const trackedElements = new Map<ElementNode, { textContent: string, callbacks: ExtractionCallback[] }>()
 
@@ -72,5 +73,5 @@ function createExtractionHooks(matcherCallbacks: { matcher: ReturnType<typeof pa
       }
     },
   })
-  return Object.assign(hooks, { sourceSelectors: () => matcherCallbacks.map(({ matcher }) => matcher.toString()) })
+  return Object.assign(hooks, { sourceSelectors: () => matcherCallbacks.map(({ selector }) => selector) })
 }

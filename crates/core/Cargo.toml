@@ -63,5 +63,7 @@ default = [
 markdown = []
 text = []
 html = []
+# Optional HTML preprocessor for Markdown lists.
+grouped = [ "markdown" ]
 # Internal to the reduced edge binding. Full-format builds retain every option.
 edge-markdown = []

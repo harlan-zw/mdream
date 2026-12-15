@@ -9,25 +9,25 @@ import { createPlugin } from '../pluggable/plugin'
  * String tag names (e.g. 'form') are compiled to TAG_* ID comparisons at creation time,
  * avoiding per-element string comparison. CSS selectors (e.g. '.class', '#id') use parseSelector.
  */
-function compileSelector(selector: string): SelectorMatcher {
+function compileSelector(selector: string): SelectorMatcher['matches'] {
   // Check if it's a simple tag name that can be compiled to a TAG_* ID
   const tagId = (TagIdMap as Record<string, number>)[selector]
   if (tagId !== undefined) {
-    return { matches: (element: ElementNode) => element.tagId === tagId, toString: () => selector }
+    return element => element.tagId === tagId
   }
-  return parseSelector(selector)
+  return parseSelector(selector).matches
 }
 
 /** Compile one option's selectors once, when the plugin is created. */
-function compileSelectors(key: 'include' | 'exclude', selectors: string[] | undefined): SelectorMatcher[] {
+function compileSelectors(key: 'include' | 'exclude', selectors: string[] | undefined) {
   if (!selectors)
     return []
-  const matchers: SelectorMatcher[] = []
+  const matchers = []
   for (const selector of selectors) {
     // v1 also took internal tag ids. Only names and selectors are public now.
     if (typeof selector !== 'string')
       throw new TypeError(`filterPlugin takes \`${key}\` entries as strings. Pass the tag name or a CSS selector, such as 'form'.`)
-    matchers.push(compileSelector(selector))
+    matchers.push({ selector, matches: compileSelector(selector) })
   }
   return matchers
 }
@@ -105,7 +105,7 @@ export function filterPlugin(options: {
   }
 
   return createPlugin({
-    sourceSelectors: () => [...includeSelectors, ...excludeSelectors].map(selector => selector.toString()),
+    sourceSelectors: () => [...includeSelectors, ...excludeSelectors].map(item => item.selector),
     excludesOverflowSubtree: excludesSubtree,
 
     // Handle include/exclude filtering for elements and text nodes
