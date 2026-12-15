@@ -54,6 +54,24 @@ async function* bytes(html: string) {
 }
 
 describe.each(engines)('grouped lists $name', ({ engine }) => {
+  it('ignores discarded script text in the group budget', async () => {
+    const script = 'x'.repeat(1024 * 1024 + 1)
+    const chunks = ['<dl><dt>A</dt><dd><script>', script, '</script>B</dd></dl>']
+    const stream = engine.streamHtmlToMarkdown(ReadableStream.from(chunks), options)
+    expect(engine.htmlToMarkdown(chunks.join(''), options)).toBe('- **A**: B')
+    expect((await Array.fromAsync(stream)).join('')).toBe('- **A**: B')
+  })
+
+  it('keeps the enclosing blockquote when a paragraph body contains a block', async () => {
+    const html = '<blockquote><dl><dt>A</dt><dd><div>B</div></dd></dl><p>After</p></blockquote><p>Outside</p>'
+    const rule = { ...dl, tagOverrides: { dt: 'strong', dd: 'p' } }
+    const opts = { plugins: { tagOverrides: { dl: rule } } }
+    const expected = '> - **A**\n>\n>   B\n>\n> After\n\nOutside'
+    expect(engine.htmlToMarkdown(html, opts)).toBe(expected)
+    const stream = engine.streamHtmlToMarkdown(ReadableStream.from(bytes(html)), opts)
+    expect((await Array.fromAsync(stream)).join('')).toBe(expected)
+  })
+
   it.each(['template', 'title', 'script', 'style'])('preserves excluded %s children in custom groups', async (name) => {
     const html = `<section><h3>Hi</h3><${name}>secret</${name}></section>`
     const section = { ...faqRules.section, tagOverrides: { h3: 'strong', [name]: 'p' } }

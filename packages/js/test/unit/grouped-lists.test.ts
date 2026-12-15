@@ -35,6 +35,11 @@ it('releases the input reader when the caller stops early', async () => {
   expect(input.locked).toBe(false)
 })
 
+it('excludes discarded script text from the splitter budget', () => {
+  const html = `<dl><dt>A</dt><dd><script>${'x'.repeat(1024 * 1024 + 1)}</script>B</dd></dl>`
+  expect(htmlToMarkdownSplitChunks(html, { tagOverrides }).map(chunk => chunk.content)).toEqual(['- **A**: B'])
+})
+
 it('keeps the first item together even when it exceeds the chunk size', () => {
   const html = '<dl><dt>Parameters:</dt><dd>A</dd><dd>B</dd><dt>X</dt><dd>Y</dd></dl>'
   const chunks = htmlToMarkdownSplitChunks(html, { tagOverrides, chunkSize: 18, chunkOverlap: 3 })

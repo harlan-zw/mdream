@@ -189,6 +189,9 @@ export function groupEvents(overrides: NonNullable<EngineOptions['tagOverrides']
     }
     const root = stack[0]
     if (event.type === NodeEventEnter) {
+      // Streams can discard this text in the parser before it reaches us.
+      if (node.type === TEXT_NODE && node.excludedFromMarkdown)
+        return
       const part: Part = { node, children: [] }
       stack.at(-1)?.children.push(part)
       if ('name' in node) {

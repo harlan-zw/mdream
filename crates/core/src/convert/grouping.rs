@@ -424,13 +424,12 @@ impl ConvertState {
 
   fn group_tag(&mut self, id: u8) {
     self.attr_scratch.clear();
-    self.apply_opening_tag(
+    self.push_opening_tag(
       TAG_NAMES[id as usize],
       Some(id),
       get_tag_handler(id),
       true,
       0,
-      false,
       false,
     );
   }
@@ -474,7 +473,7 @@ impl ConvertState {
           let handler = id.and_then(get_tag_handler);
           let builtin = node.custom_name().is_none();
           let single = self.tag_is_self_closing(node.name(), id, builtin, handler);
-          self.apply_opening_tag(node.name(), id, handler, builtin, 0, single, false);
+          self.push_opening_tag(node.name(), id, handler, builtin, 0, single);
         }
         for child in children {
           self.render_part(child, nested, emphasis, None);

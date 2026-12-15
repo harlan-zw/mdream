@@ -1482,6 +1482,27 @@ impl ConvertState {
       return result;
     }
 
+    self.push_opening_tag(
+      tag_name,
+      tag_id,
+      tag_handler,
+      is_builtin,
+      new_position,
+      self_closing,
+    )
+  }
+
+  // Replayed events already have balanced boundaries. Only the source parser
+  // should run implied end tag recovery against the open element stack.
+  pub(super) fn push_opening_tag(
+    &mut self,
+    tag_name: &str,
+    tag_id: Option<u8>,
+    tag_handler: Option<&'static crate::types::TagHandler>,
+    is_builtin: bool,
+    new_position: usize,
+    self_closing: bool,
+  ) -> OpeningTagResult {
     if let Some(id) = tag_id {
       debug_assert!(
         (id as usize) < MAX_TAG_ID,
