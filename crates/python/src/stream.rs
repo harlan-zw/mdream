@@ -13,8 +13,9 @@ use crate::{catch_panic, extracted_to_py};
 /// Streaming HTML-to-Markdown converter.
 ///
 /// Feed chunks of HTML with `process_chunk`, then call `finish` for the
-/// remaining output. Joining the chunk outputs equals the one-shot
-/// conversion. The GIL is released around every core call.
+/// remaining output. Cleanup can differ from one-shot conversion when it
+/// would rewrite output the stream has already returned. The GIL is
+/// released while processing or flushing HTML.
 #[allow(unsafe_code)]
 #[pyclass]
 pub struct MarkdownStream {

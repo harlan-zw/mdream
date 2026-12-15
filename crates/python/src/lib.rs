@@ -101,7 +101,7 @@ fn panic_message(payload: &Box<dyn std::any::Any + Send>) -> String {
   format!("mdream internal error: {detail}")
 }
 
-/// Convert HTML to Markdown in a single pass.
+/// Convert HTML in a single pass. The `format` option defaults to Markdown.
 ///
 /// The GIL is released for the whole conversion.
 #[allow(unsafe_code)]

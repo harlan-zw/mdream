@@ -5,6 +5,11 @@ members = [
   "edge",
   "python"
 ]
+default-members = [
+  "core",
+  "node",
+  "edge"
+]
 exclude = [ "core/fuzz" ]
 resolver = "2"
 

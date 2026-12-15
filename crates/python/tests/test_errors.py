@@ -64,6 +64,19 @@ def test_camel_case_keys_are_rejected():
         mdream.convert("<p>x</p>", {"wrapWidth": 80})
 
 
+@pytest.mark.parametrize(
+    "options",
+    [
+        {"wrap_width": True},
+        {"max_node_bytes": False},
+        {"plugins": {"tag_overrides": {"p": {"spacing": [0, True]}}}},
+    ],
+)
+def test_booleans_are_rejected_for_integer_options(options):
+    with pytest.raises(TypeError, match="integer"):
+        mdream.convert("<p>x</p>", options)
+
+
 @pytest.mark.parametrize("spacing", [[1], [1, 2, 3]])
 def test_spacing_must_be_exactly_two_entries(spacing):
     options = {"plugins": {"tag_overrides": {"x": {"spacing": spacing}}}}

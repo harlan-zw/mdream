@@ -369,14 +369,20 @@ fn opt_usize(name: &str, value: &Bound<'_, PyAny>) -> PyResult<usize> {
   if value.is_none() {
     return Ok(0);
   }
-  let long = value
-    .cast::<PyInt>()
-    .map_err(|_| type_error(name, "an integer"))?;
-  let n: i64 = long
-    .extract()
-    .map_err(|_| PyValueError::new_err(format!("'{name}' is out of range")))?;
+  let n = parse_integer(name, value, "an integer")?;
   usize::try_from(n)
     .map_err(|_| PyValueError::new_err(format!("'{name}' must be non-negative, got {n}")))
+}
+
+fn parse_integer(name: &str, value: &Bound<'_, PyAny>, expected: &str) -> PyResult<i64> {
+  if value.is_instance_of::<PyBool>() {
+    return Err(type_error(name, expected));
+  }
+  value
+    .cast::<PyInt>()
+    .map_err(|_| type_error(name, expected))?
+    .extract()
+    .map_err(|_| PyValueError::new_err(format!("'{name}' is out of range")))
 }
 
 fn opt_string_list(name: &str, value: &Bound<'_, PyAny>) -> PyResult<Option<Vec<String>>> {
@@ -410,12 +416,7 @@ fn opt_spacing(name: &str, value: &Bound<'_, PyAny>) -> PyResult<Option<[u8; 2]>
   }
   let mut pair = [0u8; 2];
   for (slot, item) in pair.iter_mut().zip(list.iter()) {
-    let long = item
-      .cast::<PyInt>()
-      .map_err(|_| type_error(name, "a pair of integers [before, after]"))?;
-    let n: i64 = long
-      .extract()
-      .map_err(|_| PyValueError::new_err(format!("'{name}' is out of range")))?;
+    let n = parse_integer(name, &item, "a pair of integers [before, after]")?;
     *slot = u8::try_from(n)
       .map_err(|_| PyValueError::new_err(format!("'{name}' entries must be 0-255, got {n}")))?;
   }

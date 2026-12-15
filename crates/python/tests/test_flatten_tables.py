@@ -1,4 +1,5 @@
 import mdream
+import pytest
 
 LAYOUT = (
     "<table role='presentation'><tr><td><h1>Title</h1>"
@@ -23,6 +24,25 @@ def test_flatten_tables_keeps_other_options():
     opts = mdream.flatten_tables_options({"origin": "https://example.com"})
     out = mdream.html_to_markdown("<table><tr><td><a href='/x'>l</a></td></tr></table>", opts)
     assert "https://example.com/x" in out
+
+
+@pytest.mark.parametrize(
+    "options, field",
+    [
+        ([], "options"),
+        ({"plugins": []}, "plugins"),
+        ({"plugins": {"tag_overrides": [("td", {"alias": "span"})]}}, "plugins.tag_overrides"),
+    ],
+)
+def test_flatten_tables_rejects_non_dicts(options, field):
+    with pytest.raises(TypeError, match=rf"^'{field}' must be a dict$"):
+        mdream.flatten_tables_options(options)
+
+
+def test_flatten_tables_preserves_custom_cell_rendering():
+    options = {"plugins": {"tag_overrides": {"td": {"alias": "strong"}}}}
+    html = "<table><tr><td>total</td></tr></table>"
+    assert mdream.html_to_markdown(html, mdream.flatten_tables_options(options)) == "**total**"
 
 
 def test_flatten_tables_streaming_matches_one_shot():

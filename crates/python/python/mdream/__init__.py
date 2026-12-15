@@ -4,6 +4,8 @@ Re-exports the native extension surface from ``mdream._mdream``. No runtime
 dependencies beyond the compiled extension.
 """
 
+from typing import Any
+
 from mdream._mdream import (
     MarkdownStream,
     MdreamResult,
@@ -17,7 +19,15 @@ _BLOCK_TABLE_TAGS = ("table", "thead", "tbody", "tfoot", "tr")
 _CELL_TAGS = ("td", "th")
 
 
-def flatten_tables_options(options=None):
+def _copy_options(value: object, name: str) -> dict[str, Any]:
+    if value is None:
+        return {}
+    if not isinstance(value, dict):
+        raise TypeError(f"'{name}' must be a dict")
+    return dict(value)
+
+
+def flatten_tables_options(options: dict[str, Any] | None = None) -> dict[str, Any]:
     """Return ``options`` with HTML tables flattened into plain block content.
 
     Marketing and receipt emails are built from nested layout tables. Left as
@@ -32,9 +42,9 @@ def flatten_tables_options(options=None):
 
         mdream.html_to_markdown(html, mdream.flatten_tables_options())
     """
-    merged = dict(options or {})
-    plugins = dict(merged.get("plugins") or {})
-    overrides = dict(plugins.get("tag_overrides") or {})
+    merged = _copy_options(options, "options")
+    plugins = _copy_options(merged.get("plugins"), "plugins")
+    overrides = _copy_options(plugins.get("tag_overrides"), "plugins.tag_overrides")
     for tag in _BLOCK_TABLE_TAGS:
         overrides.setdefault(tag, {"alias": "div"})
     for tag in _CELL_TAGS:

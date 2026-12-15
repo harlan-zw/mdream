@@ -43,8 +43,11 @@ fn none_options_yield_defaults() {
 #[test]
 fn empty_link_text_can_be_opted_out() {
   Python::attach(|py| {
-    let (opts, _) = parse_options(Some(&dict_of(py, r#"{"clean": {"empty_link_text": False}}"#)))
-      .expect("options should parse");
+    let (opts, _) = parse_options(Some(&dict_of(
+      py,
+      r#"{"clean": {"empty_link_text": False}}"#,
+    )))
+    .expect("options should parse");
     assert!(!opts.clean.expect("clean").empty_link_text);
     let (opts, _) = parse_options(Some(&dict_of(py, r#"{"clean": None}"#))).expect("options");
     assert!(opts.clean.is_none());
@@ -59,9 +62,7 @@ fn unknown_top_level_key_is_rejected() {
     let msg = err.to_string();
     assert!(msg.contains("Unknown option key 'nope'"), "{msg}");
     assert!(
-      msg.contains(
-        "valid keys are: clean, format, max_node_bytes, origin, plugins, wrap_width"
-      ),
+      msg.contains("valid keys are: clean, format, max_node_bytes, origin, plugins, wrap_width"),
       "{msg}"
     );
   });

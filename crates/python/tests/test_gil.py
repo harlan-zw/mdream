@@ -37,11 +37,10 @@ def _one_shot(document):
     return time.perf_counter() - start
 
 
-def _stream_round(document):
-    start = time.perf_counter()
+def _stream_chunk(document):
     s = mdream.MarkdownStream()
+    start = time.perf_counter()
     s.process_chunk(document)
-    s.finish()
     return time.perf_counter() - start
 
 
@@ -58,10 +57,10 @@ def one_shot_fixture():
 
 
 def stream_fixture():
-    """(chunk, single-round duration) for a stream round slow enough to time."""
+    """(chunk, duration) for a call to process_chunk slow enough to time."""
     global _stream_fixture
     if _stream_fixture is None:
-        _stream_fixture = _grow_until_slow(STREAM_BASE_REPEATS, _stream_round)
+        _stream_fixture = _grow_until_slow(STREAM_BASE_REPEATS, _stream_chunk)
     return _stream_fixture
 
 
@@ -145,11 +144,10 @@ def test_stream_process_chunk_releases_the_gil():
         s = mdream.MarkdownStream()
         state["start_fn"]()
         s.process_chunk(chunk)
-        s.finish()
         state["stop_fn"]()
 
     iterations = iterations_while_worker_converts(convert)
     assert iterations >= 10_000, (
         f"main thread managed only {iterations} interior iterations during a "
-        f"{single:.2f}s stream round - process_chunk appears to hold the GIL"
+        f"{single:.2f}s stream chunk - process_chunk appears to hold the GIL"
     )

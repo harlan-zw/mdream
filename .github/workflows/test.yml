@@ -55,7 +55,7 @@ jobs:
       # releases can't break unrelated builds; they still surface locally.
       - name: Run clippy
         working-directory: crates
-        run: cargo clippy --workspace --exclude mdream-edge --all-targets --locked --
+        run: cargo clippy --workspace --exclude mdream-edge --exclude mdream-python --all-targets --locked --
           -D warnings -A clippy::pedantic -A clippy::nursery
 
       # Each output format is a cargo feature. Lint every single-format build
@@ -90,9 +90,9 @@ jobs:
         with:
           workspaces: crates -> target
 
-      - name: Check workspace builds on MSRV
+      - name: Check default workspace members on MSRV
         working-directory: crates
-        run: cargo check --workspace --locked
+        run: cargo check --locked
 
   # ── Rust unit tests (all OSes on main, Linux-only on PRs) ──
   rust-test:
@@ -118,7 +118,7 @@ jobs:
 
       - name: Run cargo tests
         working-directory: crates
-        run: cargo test --workspace --exclude mdream-edge
+        run: cargo test --workspace --exclude mdream-edge --exclude mdream-python --locked
 
   # ── WASM compilation check ──
   wasm-compile:

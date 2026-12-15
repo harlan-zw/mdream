@@ -12,28 +12,27 @@ while large documents convert.
 
 ## Install
 
-From PyPI, once the first wheels are published (distribution name `mdream-py`,
-import name `mdream`):
+Build from the source checkout with [maturin](https://www.maturin.rs/).
+Activate a virtual environment first.
 
 ```sh
-pip install mdream-py
+cd crates/python
+python -m pip install maturin
+maturin develop --locked
 ```
 
-From source with [maturin](https://www.maturin.rs/):
-
-```sh
-pip install maturin
-maturin develop        # build and install into the active virtualenv
-# or build a wheel:
-maturin build --release
-```
+Use `maturin build --release --locked` to build a wheel.
+The upstream workflow builds artifacts for testing. The
+[`mdream-py` distribution on PyPI](https://pypi.org/project/mdream-py/) comes
+from the contributor's fork. Both builds use the import name `mdream`.
 
 ## Quickstart
 
 ```python
 import mdream
 
-md = mdream.html_to_markdown("<h1>Hello</h1><p>World</p>")
+html = "<h1>Hello</h1><p>World</p>"
+md = mdream.html_to_markdown(html)
 # "# Hello\n\nWorld"
 
 # Rich result: markdown plus frontmatter, extracted elements, and the
@@ -54,15 +53,14 @@ result.truncated     # bool — True if max_node_bytes dropped content
 text = mdream.html_to_text(html)
 ```
 
-`mdream.__version__` reports the package version (kept in lockstep with the
-workspace crate version).
+`mdream.__version__` reports the Python distribution version.
 
 ## Streaming
 
-`MarkdownStream` converts HTML incrementally: feed chunks as they arrive and
-collect the Markdown as it is produced. Joining the chunk outputs always equals
-the one-shot conversion of the same input, even when a chunk boundary splits
-HTML mid-tag.
+`MarkdownStream` converts chunks of HTML as they arrive. Chunks can split a tag.
+Streaming output can differ from one-shot output when cleanup would rewrite
+text already returned by the stream. With `clean.fragments` enabled, the
+Markdown stream buffers output until `finish()` to resolve fragment links.
 
 ```python
 from mdream import MarkdownStream
@@ -150,12 +148,14 @@ mdream.html_to_markdown(
 
 ## Platform support
 
-Prebuilt `abi3` wheels (CPython 3.10+) are published for:
+The upstream workflow builds `abi3` wheels (CPython 3.10+) for:
 
 - macOS (arm64)
 - Linux (x86_64)
 
-Everything else builds from the sdist with a Rust toolchain and maturin.
+Source builds require a Rust toolchain and maturin.
+To run the binding's Rust tests, run `cargo test -p mdream-python --locked`
+from `crates/` with a linkable CPython library installed.
 
 ## Known limitations
 
@@ -174,13 +174,14 @@ Everything else builds from the sdist with a Rust toolchain and maturin.
 
 | Symbol | Kind | Description |
 | ------ | ---- | ----------- |
-| `mdream.html_to_markdown(html, options=None)` | function | One-shot conversion → Markdown `str`. |
+| `mdream.html_to_markdown(html, options=None)` | function | Returns Markdown by default. The `format` option selects the output format. |
 | `mdream.convert(html, options=None)` | function | One-shot conversion → `MdreamResult`. |
 | `mdream.html_to_text(html, options=None)` | function | One-shot conversion → plain-text `str`. |
 | `mdream.MarkdownStream(options=None)` | class | Streaming converter: `process_chunk(chunk)`, `finish()`, `truncated`, `take_data()`. |
 | `mdream.MdreamResult` | type | `markdown`, `extracted`, `frontmatter`, `truncated`. |
 | `mdream.ExtractedElement` | type | `selector`, `tag_name`, `text_content`, `attributes`. |
-| `mdream.__version__` | `str` | Package version, in lockstep with the workspace crate. |
+| `mdream.flatten_tables_options(options=None)` | function | Returns options that render layout tables as blocks and inline cells. Caller overrides take precedence. |
+| `mdream.__version__` | `str` | Python distribution version. |
 
 The native extension lives in `mdream._mdream`; the `mdream` package re-exports
 the public API above, ships inline `.pyi` stubs, and is marked typed

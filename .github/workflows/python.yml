@@ -52,17 +52,27 @@ jobs:
 
       - name: Install Rust toolchain
         uses: dtolnay/rust-toolchain@89b12181fb390509a0842a86cc55eeb8eb928c1d # stable
+        with:
+          components: clippy
 
       - uses: Swatinem/rust-cache@6323deb102c322ba6fcbdcafc7e3dddab59af2b6 # v2.9.2
         with:
           workspaces: crates -> target
+
+      - name: Test and lint the Python binding in Rust
+        working-directory: crates
+        env:
+          PYTHONHOME: ${{ env.pythonLocation }}
+        run: |
+          cargo test -p mdream-python --locked
+          cargo clippy -p mdream-python --no-deps --all-targets --locked -- -D warnings -A clippy::pedantic -A clippy::nursery
 
       - name: Build and install the extension
         working-directory: crates/python
         run: |
           python -m venv .venv
           .venv/bin/pip install --upgrade maturin pytest
-          .venv/bin/maturin develop
+          .venv/bin/maturin develop --locked
 
       - name: Import check and pytest
         working-directory: crates/python
