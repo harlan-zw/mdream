@@ -7,12 +7,12 @@ name = "mdream-py"
 dynamic = [ "version" ]
 description = "Fastest HTML to Markdown converter with streaming and plugin support"
 license = "MIT"
+license-files = [ "LICENSE" ]
 readme = "README.md"
 requires-python = ">=3.10"
 classifiers = [
   "Development Status :: 5 - Production/Stable",
   "Intended Audience :: Developers",
-  "License :: OSI Approved :: MIT License",
   "Programming Language :: Rust",
   "Programming Language :: Python :: 3",
   "Programming Language :: Python :: 3.10",
