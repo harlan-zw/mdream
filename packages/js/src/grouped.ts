@@ -1,6 +1,7 @@
 import type { Overrides } from './grouping'
 import type { MdreamOptions, SplitterOptions, TagOverride } from './types'
 import { groupedRanges } from './grouped-ranges'
+import { trackGroups } from './grouped-splitter'
 import { groupedStream } from './grouped-stream'
 import { prepareGroups } from './grouping'
 import { htmlToMarkdown as convert, streamHtmlToMarkdown as stream } from './index'
@@ -35,6 +36,7 @@ export async function* streamHtmlToMarkdown(input: ReadableStream<Uint8Array | s
 export function htmlToMarkdownSplitChunks(html: string, options: Omit<SplitterOptions, 'tagOverrides'> & GroupedOptions = {}) {
   const ranges: [number, number][] = []
   const prepared = prepare(options, options.returnEachLine ? undefined : ranges)
-  const plain = { ...prepared.options, [groupedRanges]: ranges }
-  return split(prepared.feed?.(html, true) ?? html, plain)
+  const source = prepared.feed?.(html, true) ?? html
+  const plain = ranges.length ? { ...prepared.options, [groupedRanges]: trackGroups(ranges) } : prepared.options
+  return split(source, plain)
 }

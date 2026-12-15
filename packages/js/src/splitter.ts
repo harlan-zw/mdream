@@ -1,3 +1,4 @@
+import type { GroupTracker } from './grouped-splitter'
 import type { OutputPosition } from './output-positions'
 import type { ParseState } from './parse'
 import type { ElementNode, MarkdownChunk, NodeEvent, SplitterOptions, TextNode } from './types'
@@ -8,7 +9,6 @@ import {
   TAG_H1,
   TAG_H6,
   TAG_HR,
-  TAG_LI,
   TEXT_NODE,
 } from './const'
 import { groupedRanges } from './grouped-ranges'
@@ -229,7 +229,6 @@ export function* htmlToMarkdownSplitChunksStream(
   assertEngineOptions(options, 'splitter')
   checkClean(options)
   const opts = createOptions(options)
-  const ranges = (options as SplitterOptions & { [groupedRanges]?: [number, number][] })[groupedRanges]
 
   if (opts.chunkOverlap >= opts.chunkSize) {
     throw new Error('chunkOverlap must be less than chunkSize')
@@ -263,28 +262,10 @@ export function* htmlToMarkdownSplitChunksStream(
     ? event => processPluginsForEvent(event, opts.resolvedPlugins, processor.state, processor.processEvent, processor.skipEvent)
     : processor.processEvent
 
-  const itemPositions: { start: OutputPosition, end: OutputPosition }[] = []
-  let itemStart: OutputPosition | undefined
-  let itemDepth = 0
-  let grouped = false
   const handleEvent = (event: NodeEvent) => {
     const { type: eventType, node } = event
     if (node.type === ELEMENT_NODE) {
       const tagId = (node as ElementNode).tagId
-      if (grouped) {
-        if (tagId === TAG_LI) {
-          if (eventType === NodeEventEnter && itemDepth++ === 0)
-            itemStart = positions.capture()
-          if (eventType === NodeEventExit && --itemDepth === 0 && itemStart) {
-            itemPositions.push({ start: itemStart, end: positions.capture() })
-            itemStart = undefined
-          }
-        }
-        if (itemDepth) {
-          processResolvedEvent(event)
-          return
-        }
-      }
 
       if (tagId && tagId >= TAG_H1 && tagId <= TAG_H6) {
         if (eventType === NodeEventEnter) {
@@ -327,19 +308,10 @@ export function* htmlToMarkdownSplitChunksStream(
     tagOverrideHandlers: opts.tagOverrideHandlers,
     urlBaseTarget: processor.state,
   }
-  // Only generated list items own an atomic range. Regular lists still update headings.
-  let at = 0
-  let pending = ''
-  if (ranges?.length) {
-    for (const [start, end] of ranges) {
-      pending = parseHtmlStream(pending + html.slice(at, start), parseState, handleEvent)
-      grouped = true
-      pending = parseHtmlStream(pending + html.slice(start, end), parseState, handleEvent)
-      grouped = false
-      at = end
-    }
-  }
-  const leftover = parseHtmlStream(at ? pending + html.slice(at) : html, parseState, handleEvent)
+  const groups = (options as SplitterOptions & { [groupedRanges]?: GroupTracker })[groupedRanges]
+  const leftover = groups
+    ? groups.parse(html, parseState, handleEvent, processResolvedEvent, positions)
+    : parseHtmlStream(html, parseState, handleEvent)
   finalizeParse(leftover, parseState, handleEvent)
   endPlugins(opts.resolvedPlugins, processor.state)
   endSection()
@@ -369,11 +341,9 @@ export function* htmlToMarkdownSplitChunksStream(
     codes.push({ start: offsetOf(position), language })
   codes.sort((a, b) => a.start - b.start)
 
-  const items = itemPositions.map(({ start, end }) => ({
-    start: contentStart(markdown, offsetOf(start), offsetOf(end)),
-    end: offsetOf(end),
-  }))
-  yield* chunkSections(markdown, sections, codes, opts, items)
+  const regions = codeRegions(markdown)
+  const items = groups?.finish(regions, offsetOf, markdown, contentStart)
+  yield* chunkSections(markdown, sections, codes, opts, items ?? regions, !!items)
 }
 
 /** Content between two split points, with the heading hierarchy that owns it. */
@@ -399,22 +369,9 @@ function* chunkSections(
   sections: Section[],
   codes: CodeStart[],
   opts: ReturnType<typeof createOptions>,
-  items: { start: number, end: number }[],
+  regions: { start: number, end: number }[],
+  grouped: boolean,
 ): Generator<MarkdownChunk, void, undefined> {
-  const regions = codeRegions(markdown)
-  // A fence can enclose several generated items or cross an item boundary.
-  // Coalesce overlapping spans before choosing either a cut or an overlap.
-  if (items.length && regions.length) {
-    const spans = [...items, ...regions].sort((a, b) => a.start - b.start)
-    items.length = 0
-    for (const span of spans) {
-      const last = items.at(-1)
-      if (last && span.start < last.end)
-        last.end = Math.max(last.end, span.end)
-      else
-        items.push({ start: span.start, end: span.end })
-    }
-  }
   const newlines: number[] = []
   for (let index = markdown.indexOf('\n'); index !== -1; index = markdown.indexOf('\n', index + 1))
     newlines.push(index)
@@ -440,7 +397,7 @@ function* chunkSections(
     return lower + 1
   }
 
-  function regionAt(regions: { start: number, end: number }[], position: number) {
+  function regionAt(position: number): { start: number, end: number } | undefined {
     let lower = 0
     let upper = regions.length
     while (lower < upper) {
@@ -483,9 +440,11 @@ function* chunkSections(
 
   function splitPosition(sectionEnd: number, idealSplitPos: number): number {
     const floor = Math.max(chunkStart, lastEnd)
-    const item = regionAt(items, idealSplitPos)
-    if (item)
-      return item.start > floor && contentEnd(markdown, floor, item.start) > floor ? item.start : item.end
+    if (grouped) {
+      const item = regionAt(idealSplitPos)
+      if (item)
+        return item.start > floor && contentEnd(markdown, floor, item.start) > floor ? item.start : item.end
+    }
     let heldRegion: { start: number, end: number } | undefined
     for (const separator of SEPARATORS) {
       // A cut must hold content past the previous one, so search no further back.
@@ -493,12 +452,12 @@ function* chunkSections(
       const candidate = index + separator.length
       if (index < 0 || candidate > sectionEnd || contentEnd(markdown, floor, candidate) <= floor)
         continue
-      const region = regionAt(items, candidate) ?? regionAt(regions, candidate)
+      const region = regionAt(candidate)
       if (!region)
         return candidate
       heldRegion = region
     }
-    heldRegion ??= regionAt(regions, idealSplitPos)
+    heldRegion ??= regionAt(idealSplitPos)
     if (heldRegion)
       return Math.min(heldRegion.end, sectionEnd)
     // An oversized word stays whole. Release it at the next separator rather
@@ -593,7 +552,7 @@ function* chunkSections(
         : Math.min(opts.chunkOverlap, overlapRoom))
       while (overlapStart > start + 1 && !isOutputWhitespace(markdown.charCodeAt(overlapStart - 1)))
         overlapStart--
-      const region = regionAt(items, overlapStart) ?? regionAt(regions, overlapStart)
+      const region = regionAt(overlapStart)
       if (region)
         overlapStart = Math.min(region.end, end)
       // A word longer than the overlap leaves no word start to overlap from.
