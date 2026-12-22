@@ -415,11 +415,13 @@ impl ConvertState {
 
   fn group_tag(&mut self, id: u8) {
     self.attr_scratch.clear();
+    // Overrides are keyed by source name. Like an alias, a generated tag keeps
+    // its built-in rendering, so its name must match no override.
     self.apply_opening_tag(
-      TAG_NAMES[id as usize],
+      "#grouped",
       Some(id),
       get_tag_handler(id),
-      true,
+      false,
       0,
       false,
       Opening::Replay,

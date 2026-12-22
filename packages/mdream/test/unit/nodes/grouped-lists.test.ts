@@ -297,6 +297,37 @@ describe.each(engines)('group boundaries $name', ({ engine }) => {
     expect(terms).toEqual(['dt'])
   })
 
+  it.each([
+    ['li', '- **A**\n  - B\n  - C'],
+    ['ul', '- **A**\n  - B\n  - C'],
+    ['strong', '- **A**\n  - B\n  - C'],
+  ])('keeps built-in rendering for generated %s tags', async (tag, expected) => {
+    const html = '<dl><dt>A</dt><dd>B</dd><dd>C</dd></dl>'
+    const plugins = { tagOverrides: { dl, [tag]: { enter: '* ', exit: '!' } } }
+    expect(engine.htmlToMarkdown(html, { plugins })).toBe(expected)
+    const chunks = engine.streamHtmlToMarkdown(ReadableStream.from(bytes(html)), { plugins })
+    expect((await Array.fromAsync(chunks)).join('')).toBe(expected)
+  })
+
+  it.each([
+    ['<dl><dt>A</dt><dd><ol><!--c--><script>1</script><li>x</li><li>y</li></ol></dd></dl>', '- **A**\n  1. x\n  2. y'],
+    ['<dl><dt>A</dt><dd><ol>t<li>x</li><li>y</li></ol></dd></dl>', '- **A** t\n  1. x\n  2. y'],
+  ])('numbers source items by their list position in %s', async (html, expected) => {
+    expect(engine.htmlToMarkdown(html, options)).toBe(expected)
+    const chunks = engine.streamHtmlToMarkdown(ReadableStream.from(bytes(html)), options)
+    expect((await Array.fromAsync(chunks)).join('')).toBe(expected)
+  })
+
+  it('keeps source numbering when a container falls back', () => {
+    const html = '<dl><dd><ol><script>1</script><li>x</li><li>y</li></ol></dd></dl>'
+    expect(engine.htmlToMarkdown(html, options)).toBe(engine.htmlToMarkdown(html))
+  })
+
+  it('measures attributes in UTF-8 bytes', () => {
+    const html = `<dl><dt>A</dt><dd><a href="${'é'.repeat(600000)}">B</a></dd></dl>`
+    expect(engine.htmlToMarkdown(html, options)).toBe(engine.htmlToMarkdown(html))
+  })
+
   it('falls back on a large group and resumes with the next container', async () => {
     const huge = `<dl><dt>A</dt><dd>${'🪴'.repeat(262144)}</dd></dl>`
     const html = `${huge}<p>Then</p>${simple}`

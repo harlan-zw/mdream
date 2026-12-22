@@ -159,6 +159,8 @@ export function groupEvents(overrides: NonNullable<EngineOptions['tagOverrides']
       if (last && 'value' in last)
         last.value = last.value.trimEnd()
     }
+    // Children of a source element keep the parser's index: it numbers list items only.
+    const fromSource = !mapped && node.depth > 0
     node.parent = parent
     node.depth = (parent?.depth ?? 0) + 1
     node.index = index
@@ -173,7 +175,7 @@ export function groupEvents(overrides: NonNullable<EngineOptions['tagOverrides']
       for (let i = 0; i < children.length; i++) {
         if (generated)
           item?.(true)
-        emit(children[i]!, node, i, group && node.tagId !== TAG_PRE && node.tagId !== TAG_TD && node.tagId !== TAG_TH, label)
+        emit(children[i]!, node, fromSource ? children[i]!.node.index : i, group && node.tagId !== TAG_PRE && node.tagId !== TAG_TD && node.tagId !== TAG_TH, label)
         if (generated)
           item?.(false)
       }
@@ -206,7 +208,7 @@ export function groupEvents(overrides: NonNullable<EngineOptions['tagOverrides']
         stack.push(part)
         size += 64 + node.name.length
         for (const key in node.attributes)
-          size += key.length + node.attributes[key]!.length
+          size += encoder.encode(key).length + encoder.encode(node.attributes[key]).length
       }
       else {
         size += encoder.encode(node.value).length
