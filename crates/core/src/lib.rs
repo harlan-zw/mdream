@@ -10,6 +10,8 @@ pub mod types;
 pub(crate) mod url;
 
 use convert::ConvertState;
+#[cfg(feature = "grouped")]
+pub use convert::grouping::{GroupChild, GroupedList, GroupedLists};
 
 // Re-export the public option/config types at the crate root so `use mdream::*`
 // pulls in everything needed to call `html_to_markdown` without reaching into

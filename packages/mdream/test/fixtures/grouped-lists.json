@@ -1,0 +1,116 @@
+[
+  {
+    "html": "<dl class=\"notes\">\n  <dt>Since:</dt><dd>1.2</dd>\n  <dt>Parameters:</dt>\n  <dd><code>name</code> - the name</dd>\n  <dd><code>age</code> - the age</dd>\n  <dt>Returns:</dt><dd>the greeting</dd>\n</dl>",
+    "options": {
+      "tagOverrides": {
+        "dl": {
+          "as": "ul",
+          "groupBy": "dt",
+          "tagOverrides": {
+            "dt": "strong",
+            "dd": {
+              "as": "li",
+              "joinSingle": ": "
+            }
+          }
+        }
+      }
+    },
+    "expected": "- **Since:** 1.2\n- **Parameters:**\n  - `name` - the name\n  - `age` - the age\n- **Returns:** the greeting"
+  },
+  {
+    "html": "<dl><dt>HTML</dt><dd>Language</dd></dl>",
+    "options": {
+      "tagOverrides": {
+        "dl": {
+          "as": "ul",
+          "groupBy": "dt",
+          "tagOverrides": {
+            "dt": "strong",
+            "dd": {
+              "as": "li",
+              "joinSingle": ": "
+            }
+          }
+        }
+      }
+    },
+    "expected": "- **HTML**: Language"
+  },
+  {
+    "html": "<dl><dt>Web</dt><dd><dl><dt>HTML</dt><dd>Language</dd></dl></dd></dl>",
+    "options": {
+      "tagOverrides": {
+        "dl": {
+          "as": "ul",
+          "groupBy": "dt",
+          "tagOverrides": {
+            "dt": "strong",
+            "dd": {
+              "as": "li",
+              "joinSingle": ": "
+            }
+          }
+        }
+      }
+    },
+    "expected": "- **Web**\n  - **HTML**: Language"
+  },
+  {
+    "html": "<dl><dt>Colour</dt><dt>Color</dt><dd>value</dd></dl>",
+    "options": {
+      "tagOverrides": {
+        "dl": {
+          "as": "ul",
+          "groupBy": "dt",
+          "tagOverrides": {
+            "dt": "strong",
+            "dd": {
+              "as": "li",
+              "joinSingle": ": "
+            }
+          }
+        }
+      }
+    },
+    "expected": "<dl><dt>Colour</dt>\n<dt>Color</dt>\n<dd>value</dd>\n</dl>"
+  },
+  {
+    "html": "<dl><dt>X</dt><dd><p>First</p><p>Next</p></dd></dl>",
+    "options": {
+      "tagOverrides": {
+        "dl": {
+          "as": "ul",
+          "groupBy": "dt",
+          "tagOverrides": {
+            "dt": "strong",
+            "dd": {
+              "as": "li",
+              "joinSingle": ": "
+            }
+          }
+        }
+      }
+    },
+    "expected": "- **X**\n\n  First\n\n  Next"
+  },
+  {
+    "html": "<dl><dt>Term</dt></dl>",
+    "options": {
+      "tagOverrides": {
+        "dl": {
+          "as": "ul",
+          "groupBy": "dt",
+          "tagOverrides": {
+            "dt": "strong",
+            "dd": {
+              "as": "li",
+              "joinSingle": ": "
+            }
+          }
+        }
+      }
+    },
+    "expected": "<dl><dt>Term</dt>\n</dl>"
+  }
+]

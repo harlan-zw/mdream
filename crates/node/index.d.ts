@@ -84,6 +84,7 @@ export interface PluginOptions {
 }
 
 export interface TagOverrideNapi {
+  group?: Array<string>
   enter?: string
   exit?: string
   spacing?: Array<number>

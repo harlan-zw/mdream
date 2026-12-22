@@ -760,6 +760,13 @@ impl ConvertState {
     text_buffer: &mut String,
     completes_text_node: bool,
   ) {
+    #[cfg(feature = "grouped")]
+    if !MARKDOWN_ONLY_EDGE
+      && self.groups.is_some()
+      && self.group_text(text_buffer, completes_text_node)
+    {
+      return;
+    }
     let contains_non_whitespace = self.text_buffer_contains_non_whitespace;
     let contains_whitespace = self.text_buffer_contains_whitespace;
     let has_inline_gfm_hazard =
@@ -1129,14 +1136,16 @@ impl ConvertState {
       is_builtin,
       scan.new_position,
       scan.self_closing,
-      scan.overflow,
+      Opening::Source {
+        overflow: scan.overflow,
+      },
     )
   }
 
   /// Whether a start tag of this element has no content. An `isSelfClosing`
   /// override decides; without one the handler does, aliases included.
   #[inline(always)]
-  fn tag_is_self_closing(
+  pub(super) fn tag_is_self_closing(
     &self,
     tag_name: &str,
     tag_id: Option<u8>,
@@ -1314,11 +1323,11 @@ impl ConvertState {
     is_builtin: bool,
     new_position: usize,
     self_closing: bool,
-    overflow: bool,
+    opening: Opening,
   ) -> OpeningTagResult {
     // A retained attribute outgrew `max_node_bytes`. Drop the tag whole, as an
     // over-cap tag always has; the children it would have wrapped still parse.
-    if overflow {
+    if matches!(opening, Opening::Source { overflow: true }) {
       self.truncated = true;
       self.attr_scratch.clear();
       return OpeningTagResult {
@@ -1345,11 +1354,13 @@ impl ConvertState {
       };
     }
 
+    let source = matches!(opening, Opening::Source { .. });
     // Browser recovery: a non-head start tag while <head> is still open means the
     // page never closed its head (no </head>/<body>). Auto-close head (and anything
     // wrongly opened inside it) so body content parses as flow content with normal
     // block spacing instead of inheriting head's whitespace collapsing.
-    if self.depth_map[TAG_HEAD as usize] > 0
+    if source
+      && self.depth_map[TAG_HEAD as usize] > 0
       && self.overflow_same_name_depth == 0
       && self.depth_map[TAG_TEMPLATE as usize] == 0
       && !is_head_content_tag(tag_id)
@@ -1378,6 +1389,7 @@ impl ConvertState {
     // mutates parser state or emits a premature close.
     if let Some(id) = tag_id
       && needs_implied_end_recovery(id)
+      && source
     {
       match id {
         // In the "in select" insertion mode a nested <select> acts as the end
@@ -1462,6 +1474,7 @@ impl ConvertState {
     let deep = self.stack.len() >= MAX_ELEMENT_DEPTH;
     // Same-name and depth overflow are rare: one test keeps them off the common path.
     if (self.overflow_same_name_depth > 0 || deep)
+      && source
       && let Some(result) = self.apply_overflow_tail(
         tag_name,
         tag_id,
@@ -1550,7 +1563,9 @@ impl ConvertState {
     tag.current_walk_index = 0;
     tag.child_text_node_index = 0;
     tag.contains_whitespace = false;
-    tag.excluded_from_markdown = false;
+    // CDATA checks visibility even while grouped rendering is deferred.
+    let in_template = self.depth_map[TAG_TEMPLATE as usize] > 0;
+    tag.excluded_from_markdown = in_template;
     tag.enter_skipped = false;
     tag.is_inline = h_inline;
     tag.excludes_text_nodes = h_excludes;
@@ -1558,9 +1573,22 @@ impl ConvertState {
     tag.collapses_inner_white_space = h_collapses;
     tag.spacing = h_spacing;
 
+    #[cfg(feature = "grouped")]
+    if !MARKDOWN_ONLY_EDGE
+      && self.groups.as_ref().is_some_and(|g| g.accepts(tag_id))
+      && self.group_open(self_closing)
+    {
+      return OpeningTagResult {
+        complete: true,
+        new_position,
+        self_closing,
+        skip: false,
+      };
+    }
+    #[cfg(feature = "grouped")]
+    let tag = &mut self.stack[idx];
     let mut skip_node = false;
     let mut filter_excluded = false;
-    let in_template = self.depth_map[TAG_TEMPLATE as usize] > 0;
 
     if !super::MARKDOWN_ONLY_EDGE && self.has_plugins {
       if self.has_tailwind {
@@ -1902,6 +1930,10 @@ impl ConvertState {
       return;
     }
 
+    #[cfg(feature = "grouped")]
+    if !MARKDOWN_ONLY_EDGE && self.groups.is_some() && self.group_close() {
+      return;
+    }
     let popping_index = self.stack.len() - 1;
     // Guard already checked above, but avoid panic on edge cases
     if !self.stack.retire() {
@@ -2424,21 +2456,28 @@ impl ConvertState {
     }
 
     if !content.is_empty() {
-      let excluded = self
-        .stack
-        .last()
-        .is_some_and(|n| n.excluded_from_markdown || n.excludes_text_nodes);
-      if !excluded {
-        let depth = self.depth;
-        let index = self.stack.last().map_or(0, |n| n.current_walk_index);
-        self.emit_text(content, false, depth, index as usize);
-      }
-      if let Some(parent) = self.stack.last_mut() {
-        parent.current_walk_index += 1;
-        parent.child_text_node_index += 1;
-      }
+      self.emit_cdata_content(content);
     }
     self.close_node();
+  }
+
+  pub(super) fn emit_cdata_content(&mut self, content: &str) {
+    let excluded = self
+      .stack
+      .last()
+      .is_some_and(|n| n.excluded_from_markdown || n.excludes_text_nodes);
+    if !excluded {
+      #[cfg(feature = "grouped")]
+      if !MARKDOWN_ONLY_EDGE && self.groups.is_some() && self.group_cdata(content) {
+        return;
+      }
+      let index = self.stack.last().map_or(0, |n| n.current_walk_index);
+      self.emit_text(content, false, self.depth, index as usize);
+    }
+    if let Some(parent) = self.stack.last_mut() {
+      parent.current_walk_index += 1;
+      parent.child_text_node_index += 1;
+    }
   }
 
   #[inline]

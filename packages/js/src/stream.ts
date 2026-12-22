@@ -1,5 +1,6 @@
 import type { ParseState } from './parse'
 import type { EngineOptions, NodeEvent, TagHandler, TransformPlugin } from './types'
+import { groupEvents } from './grouping'
 import { createMarkdownProcessor } from './markdown-processor'
 import { createMarkdownDrain } from './markdown-stream'
 import { commitPlainTextPrefix, finalizeParse, parseHtmlStream } from './parse'
@@ -24,7 +25,6 @@ export async function* streamHtmlToMarkdown(
     throw new Error('Invalid HTML stream provided')
   }
   const decoder = new TextDecoder('utf-8', { ignoreBOM: true })
-  const reader = htmlStream.getReader()
 
   const processor = createMarkdownProcessor(options, context => createMarkdownDrain(context, resolvedPlugins.length > 0))
   const parseState: ParseState = {
@@ -37,12 +37,16 @@ export async function* streamHtmlToMarkdown(
     urlBaseTarget: processor.state,
     discardExcludedText: resolvedPlugins.length === 0,
   }
-  const handleEvent: (event: NodeEvent) => void = resolvedPlugins.length
+  let handleEvent: (event: NodeEvent) => void = resolvedPlugins.length
     ? event => processPluginsForEvent(event, resolvedPlugins, processor.state, processor.processEvent, processor.skipEvent)
     : processor.processEvent
 
+  if (options.tagOverrides && !resolvedPlugins.length)
+    handleEvent = groupEvents(options.tagOverrides, parseState, handleEvent)
+
   const incrementalPlainText = resolvedPlugins.length === 0 && !options.wrapWidth && !tagOverrideHandlers?.size
   let remainingHtml = ''
+  const reader = htmlStream.getReader()
 
   try {
     while (true) {

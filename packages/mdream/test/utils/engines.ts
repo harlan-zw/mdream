@@ -1,4 +1,4 @@
-import type { EngineOptions, MdreamOptions, TagOverride, TransformPlugin } from '@mdream/js'
+import type { EngineOptions, MdreamOptions, TransformPlugin } from '@mdream/js'
 import type { FrontmatterPluginOptions } from '@mdream/js/plugins'
 import type { ExtractedElement, MdreamOptions as RustMdreamOptions } from '../../src'
 import { htmlToMarkdown as jsHtmlToMarkdown, streamHtmlToMarkdown as jsStreamHtmlToMarkdown } from '@mdream/js'
@@ -18,7 +18,7 @@ interface TestBuiltinPlugins {
   isolateMain?: boolean
   tailwind?: boolean
   extraction?: Record<string, (element: ExtractedElement) => void>
-  tagOverrides?: Record<string, TagOverride | string>
+  tagOverrides?: EngineOptions['tagOverrides']
 }
 
 interface TestOptions extends EngineOptions {

@@ -356,11 +356,65 @@ const markdown = htmlToMarkdown(html, {
 |---|---|---|---|
 | `origin` | `string` | `undefined` | Origin URL for resolving relative image paths and internal links |
 | `plugins` | `Plugin[]` | `undefined` | Explicit conversion plugins, applied in array order |
-| `tagOverrides` | `Record<string, TagOverride \| string>` | `undefined` | Custom tag output or aliases |
+| `tagOverrides` | `Record<string, TagOverride \| GroupedList \| string>` | `undefined` | Custom tag output or aliases |
 | `clean` | `Cleaner` | `undefined` | Cleanup rules from `clean()` in `@mdream/js/clean` (see [CleanOptions](#cleanoptions)). Streams apply them too. With `fragments`, a stream yields all output at the end. |
 | `wrapWidth` | `number` | `undefined` | Hard-wrap prose at this many characters on word boundaries |
 
 Any other key throws a `TypeError` that names the key.
+
+### Definition lists
+
+By default, Markdown output keeps the HTML wrappers. To turn terms into bullets, group the children of `dl`.
+
+```ts
+import { htmlToMarkdown } from '@mdream/js'
+
+const html = '<dl><dt>Since:</dt><dd>1.2</dd><dt>Parameters:</dt><dd>name</dd><dd>age</dd></dl>'
+htmlToMarkdown(html, {
+  tagOverrides: {
+    dl: {
+      as: 'ul',
+      groupBy: 'dt',
+      tagOverrides: {
+        dt: 'strong',
+        dd: { as: 'li', joinSingle: ': ' },
+      },
+    },
+  },
+})
+```
+
+```md
+- **Since:** 1.2
+- **Parameters:**
+  - name
+  - age
+```
+
+For streams, pass the same options to `streamHtmlToMarkdown`.
+For chunks, import `htmlToMarkdownSplitChunks` from `@mdream/js/splitter`.
+
+You can store the rules as JSON and change individual child mappings.
+
+- `as` selects `ul` or `ol`. Each direct `groupBy` child starts an item.
+- Map the label to `strong`, `b`, `em`, `i`, `code` or `span`. Body children also accept `li`, `p` and `div`.
+- Consecutive `li` values become nested bullets. Use `dd: 'li'` to keep even one bullet.
+- `joinSingle` removes a lone item wrapper. Inline content follows the label without repeating a trailing separator. Blocks keep their indentation.
+- For FAQs, use `section: { as: 'ul', groupBy: 'h3', tagOverrides: { h3: 'strong', p: 'p' } }`.
+
+If you supply plugins, including the minimal preset, the converter skips grouping.
+Plugins receive the original HTML. Ordinary tag overrides still apply.
+To combine filtering and grouping, filter the HTML in your application first.
+Then pass the filtered HTML to `htmlToMarkdown` without plugins.
+
+Explicit child overrides take precedence over grouping.
+Each label must contain only inline content and have at least one body.
+If a group fails these rules or contains unlisted direct children, the whole container keeps its original rendering.
+Grouping skips table cells and preformatted text.
+Inline containers inside paragraphs keep their original markup. An HTML list would close the paragraph early.
+
+Streams buffer parsed events only inside a matching container.
+The converter falls back to normal rendering at 64 open elements or a 1 MiB event budget.
 
 ### `TagOverride`
 

@@ -391,7 +391,7 @@ interface MdreamOptions {
   extraction?: Record<string, (element: ExtractedElement) => void>
 
   /** Override tag rendering behavior. String values act as aliases. */
-  tagOverrides?: Record<string, TagOverride | string>
+  tagOverrides?: Record<string, TagOverride | GroupedList | string>
 
   /**
    * Hard-wrap prose at this many characters, breaking on word boundaries.
@@ -421,7 +421,7 @@ interface EngineOptions {
   origin?: string
   /** Cleanup rules from clean() in @mdream/js/clean */
   clean?: Cleaner
-  tagOverrides?: Record<string, TagOverride | string>
+  tagOverrides?: Record<string, TagOverride | GroupedList | string>
 
   /**
    * Hard-wrap prose at this many characters, breaking on word boundaries.
@@ -556,6 +556,60 @@ htmlToMarkdown(html, {
 ```
 
 Structural style differences (setext headings, indented code blocks, reference-style links, `~~~` fences, dynamic list markers) are out of scope. If you need turndown-style configurability, use [turndown](https://github.com/mixmark-io/turndown). If you have a use case for these in mdream, please open an issue.
+
+### Definition lists
+
+By default, Markdown output keeps the HTML wrappers. To turn terms into bullets, group the children of `dl`.
+
+```ts
+import { htmlToMarkdown } from 'mdream'
+
+const html = '<dl><dt>Since:</dt><dd>1.2</dd><dt>Parameters:</dt><dd>name</dd><dd>age</dd></dl>'
+htmlToMarkdown(html, {
+  tagOverrides: {
+    dl: {
+      as: 'ul',
+      groupBy: 'dt',
+      tagOverrides: {
+        dt: 'strong',
+        dd: { as: 'li', joinSingle: ': ' },
+      },
+    },
+  },
+})
+```
+
+```md
+- **Since:** 1.2
+- **Parameters:**
+  - name
+  - age
+```
+
+Pass the same options to `streamHtmlToMarkdown`. Text and HTML output stay unchanged.
+The same rules work in `mdream/browser`, `mdream/edge`, `mdream/wasm` and `@mdream/js`.
+
+You can store the rules as JSON and change individual child mappings.
+
+- `as` selects `ul` or `ol`. Each direct `groupBy` child starts an item.
+- Map the label to `strong`, `b`, `em`, `i`, `code` or `span`. Body children also accept `li`, `p` and `div`.
+- Consecutive `li` values become nested bullets. Use `dd: 'li'` to keep even one bullet.
+- `joinSingle` removes a lone item wrapper. Inline content follows the label without repeating a trailing separator. Blocks keep their indentation.
+- For FAQs, use `section: { as: 'ul', groupBy: 'h3', tagOverrides: { h3: 'strong', p: 'p' } }`.
+
+If you enable `minimal`, `filter`, `extraction`, `isolateMain`, `frontmatter` or `tailwind`, the converter skips grouping.
+Plugins receive the original HTML. Ordinary tag overrides still apply.
+To combine filtering and grouping, filter the HTML in your application first.
+Then pass the filtered HTML to `htmlToMarkdown` without plugins.
+
+Explicit child overrides take precedence over grouping.
+Each label must contain only inline content and have at least one body.
+If a group fails these rules or contains unlisted direct children, the whole container keeps its original rendering.
+Grouping skips table cells and preformatted text.
+Inline containers inside paragraphs keep their original markup. An HTML list would close the paragraph early.
+
+Streams buffer parsed events only inside a matching container.
+The converter falls back to normal rendering at 64 open elements or a 1 MiB event budget.
 
 ### FilterOptions
 
@@ -1000,7 +1054,7 @@ interface SplitterOptions {
   plugins?: Plugin[]
 
   /** Custom tag output or aliases */
-  tagOverrides?: Record<string, TagOverride | string>
+  tagOverrides?: Record<string, TagOverride | GroupedList | string>
 
   /** Cleanup rules from clean() in @mdream/js/clean */
   clean?: Cleaner

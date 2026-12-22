@@ -48,6 +48,51 @@ let chunk2 = stream.process_chunk("<p>World</p>");
 let remaining = stream.finish();
 ```
 
+### Definition lists
+
+Enable the `grouped` feature with `cargo add mdream --features grouped`.
+Use `GroupedLists::insert` to group the children of `dl` by term.
+
+```rust
+use mdream::{GroupChild, GroupedList, GroupedLists, OutputFormat};
+
+let html = "<dl><dt>Since:</dt><dd>1.2</dd></dl>";
+let mut groups = GroupedLists::default();
+groups.insert(
+  "dl".into(),
+  GroupedList {
+    ordered: false,
+    group_by: "dt".into(),
+    tag_overrides: vec![
+      GroupChild {
+        name: "dt".into(),
+        target: "strong".into(),
+        join_single: None,
+      },
+      GroupChild {
+        name: "dd".into(),
+        target: "li".into(),
+        join_single: Some(": ".into()),
+      },
+    ],
+  },
+);
+
+let result = groups.convert(html, Default::default(), OutputFormat::Markdown);
+assert_eq!(result.markdown, "- **Since:** 1.2");
+```
+
+Use `.stream(options, format)` for streaming and `.split(html, options, &split_options)` to keep items together.
+The default keeps the HTML wrappers.
+
+One inline definition follows its term. Multiple definitions become nested bullets.
+A missing definition, consecutive terms, a block term or an unexpected direct child preserves the original list.
+The converter skips table cells and preformatted text. Explicit child overrides win.
+If you configure plugins besides tag overrides, the converter skips grouping.
+If you need both, filter HTML before conversion.
+Streams buffer parsed events only inside a matching container.
+The converter falls back to normal rendering at 64 open elements or a 1 MiB event budget.
+
 ### CLI
 
 ```sh
