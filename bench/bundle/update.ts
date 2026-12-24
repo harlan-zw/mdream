@@ -12,7 +12,7 @@ const newStats: Record<string, { size: number, gz: number }> = {}
 for (const spec of BUNDLES) {
   const bundlePath = resolve(distDir, spec.file)
   if (!fs.existsSync(bundlePath))
-    throw new Error(`Missing required bundle: ${spec.file}`)
+    throw new Error(`Missing required bundle: ${spec.file}. Build the bundles in bench/bundle first.`)
 
   const contents = fs.readFileSync(bundlePath)
   newStats[spec.id] = {

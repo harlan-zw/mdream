@@ -28,5 +28,5 @@ permissions:
 jobs:
   pulld:
     if: ${{ github.event_name != 'pull_request' || (github.event.pull_request.head.repo.full_name == github.repository && !github.event.pull_request.draft) }}
-    uses: harlan-zw/pulld/.github/workflows/pulld.yml@v0
+    uses: harlan-zw/pulld/.github/workflows/pulld.yml@9902da38dd3384835cc8def95faab3536e8035e6
     secrets: inherit

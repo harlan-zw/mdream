@@ -130,7 +130,7 @@ export function collectBundleData(): BundleData[] {
   return BUNDLES.map((spec) => {
     const current = readBundle(distDir, spec.file)
     if (!current)
-      throw new Error(`Missing required bundle: ${spec.file}`)
+      throw new Error(`Missing required bundle: ${spec.file}. Build the bundles in bench/bundle first.`)
 
     let baseSize = 0
     let baseGzippedSize = 0
