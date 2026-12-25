@@ -1,0 +1,47 @@
+# Zero-touch Pulld workflow.
+# Set PULLD_RELAY_URL once as an organization or repository variable.
+# Optional bot identity: set PULLD_APP_ID + PULLD_APP_PRIVATE_KEY, or PULLD_GITHUB_TOKEN.
+# Optional custom command mention handle: set PULLD_BOT_HANDLE (without @) to tighten @mention gating.
+# Customize review behavior in .pulld.yaml without editing this file.
+# Fork and draft pull_request runs are skipped at the caller job (and enforced again inside pulld.yml).
+
+name: Shop test review
+
+on:
+  pull_request:
+    types: [opened, synchronize, reopened, ready_for_review, closed]
+  issue_comment:
+    types: [created, edited]
+  pull_request_review_comment:
+    types: [created]
+  issues:
+    types: [opened, labeled]
+  check_run:
+    types: [rerequested]
+
+concurrency:
+  group: pulld-${{ github.event_name }}-${{ github.event_name == 'pull_request' && (github.event.pull_request.number || github.ref) || github.run_id }}
+  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
+
+permissions:
+  id-token: write
+  contents: write
+  pull-requests: write
+  issues: write
+  checks: read
+  statuses: read
+
+jobs:
+  pulld:
+    name: review
+    if: >-
+      (github.event_name != 'pull_request' || (github.event.pull_request.head.repo.full_name == github.repository && ((github.event.action != 'closed' && !github.event.pull_request.draft) || (github.event.action == 'closed' && github.event.pull_request.merged == true)))) &&
+      (github.event_name != 'issue_comment' || (github.event.sender.type == 'User' && ((github.event.action == 'created' && !contains(github.event.comment.body || '', '<!-- pulld:') && (contains(github.event.comment.body || '', '@pulld') || (vars.PULLD_BOT_HANDLE != '' && contains(github.event.comment.body || '', format('@{0}', vars.PULLD_BOT_HANDLE))) || (vars.PULLD_BOT_HANDLE == '' && vars.PULLD_APP_ID != '' && contains(github.event.comment.body || '', '@')))) || (github.event.action == 'edited' && contains(github.event.comment.body || '', '<!-- pulld:action:') && contains(github.event.changes.body.from || '', '<!-- pulld:action:') && contains(github.event.comment.body || '', '[x]'))))) &&
+      (github.event_name != 'pull_request_review_comment' || (github.event.sender.type == 'User' && github.event.action == 'created' && contains(fromJSON('["OWNER","MEMBER","COLLABORATOR"]'), github.event.comment.author_association) && (github.event.comment.in_reply_to_id != null || contains(github.event.comment.body || '', '@pulld') || (vars.PULLD_BOT_HANDLE != '' && contains(github.event.comment.body || '', format('@{0}', vars.PULLD_BOT_HANDLE))) || (vars.PULLD_BOT_HANDLE == '' && vars.PULLD_APP_ID != '' && contains(github.event.comment.body || '', '@'))))) &&
+      (github.event_name != 'issues' || (github.event.sender.type == 'User' && !(github.event.action == 'opened' && github.event.issue.user.type == 'Bot') && !contains(github.event.issue.body || '', '<!-- pulld:state:') && (github.event.action == 'opened' || (github.event.action == 'labeled' && (github.event.label.name == 'pulld:triage' || github.event.label.name == 'pulld:implement' || github.event.label.name == 'ready'))))) &&
+      (github.event_name != 'check_run' || (github.event.action == 'rerequested' && startsWith(github.event.check_run.name || '', 'pulld')))
+    uses: harlan-zw/pulld/.github/workflows/pulld.yml@v0
+    with:
+      relay-url: https://pulld-relay.harlanzw.workers.dev
+      pool: pilot
+      app-id: '0'
